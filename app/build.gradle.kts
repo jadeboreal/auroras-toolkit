@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "dev.jpedro.toolkit"
+    namespace = "dev.aurora.toolkit"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.jpedro.toolkit"
+        applicationId = "dev.aurora.toolkit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "v1.2"
+        versionCode = 7
+        versionName = "v2"
     }
 
     buildTypes {
@@ -33,6 +33,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

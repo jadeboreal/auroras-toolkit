@@ -1,6 +1,6 @@
 # aurorasToolkit
 
-Android app (Kotlin, Jetpack Compose) that uses Shizuku and/or root to manage phones, styled after jpedrothejo.github.io.
+Android app built with Kotlin and Jetpack Compose that uses Shizuku or root to manage phones.
 
 See the [changelog](CHANGELOG.md) for release notes.
 
@@ -29,9 +29,17 @@ The script decodes and rebuilds APK resources while preserving the compiled DEX 
 
 Removal levels in App Manager come from Universal Android Debloater Next Generation. The pinned dataset revision and license are in `app/src/main/assets/debloat`.
 
+## Mirroring and offline updates
+
+For phone-to-phone mirroring, import Android ARM64 adb under Settings → Binaries. Authorize the target phone over ADB, select it, and open Screen mirror. The bundled scrcpy server provides an H.264 video preview with three quality settings.
+
+Software update checks GitHub Releases or accepts a file via **Update with File**. An `.atk` file is the complete signed APK with an alternate extension. It must have a higher Android version code, the same application ID, and the same signing certificate as the installed Aurora build. Keep the same release signing key for future online and file updates.
+
+Aurora uses the Android application ID `dev.aurora.toolkit`. It can be installed alongside the previous Toolkit app.
+
 ## Binaries
 
-The app does not bundle odin4, adb or fastboot. In Settings under Binaries, import arm64 Android builds of the ones you need. They are copied to `/data/local/tmp/jpedrotoolkit` and added to PATH for every command.
+The app does not bundle odin4, adb or fastboot. In Settings under Binaries, import arm64 Android builds of the ones you need. They are copied to `/data/local/tmp/auroratoolkit` and added to PATH for every command.
 
 ## Notes
 

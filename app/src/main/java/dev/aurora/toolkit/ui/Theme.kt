@@ -1,0 +1,250 @@
+package dev.aurora.toolkit.ui
+
+import android.graphics.Typeface
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import dev.aurora.toolkit.data.AppFont
+import dev.aurora.toolkit.data.AppSettings
+import dev.aurora.toolkit.data.ThemeName
+
+data class Palette(
+    val primary: Color,
+    val hover: Color,
+    val button: Color,
+    val link: Color,
+    val glow: Color
+)
+
+object Base {
+    val background = Color(0xFF1A1B26)
+    val text = Color(0xFFECEFF4)
+    val muted = Color(0xFFB4BCCB)
+    val border = Color(0x26FFFFFF)
+    val field = Color(0x14FFFFFF)
+    val danger = Color(0xB3B3402F)
+    val error = Color(0xFFFFB4A9)
+}
+
+fun paletteFor(theme: ThemeName): Palette = when (theme) {
+    ThemeName.AURORA -> Palette(
+        Color(0xFF1B2436), Color(0xFF303D55), Color(0xFF264741), Color(0xFF9BEAD4), Color(0xFFB6A7FF)
+    )
+    ThemeName.BLUE -> Palette(
+        Color(0x335D94C2), Color(0x33569CD6), Color(0x804A8AC7), Color(0xFF8EC5FF), Color(0x4D5D94C2)
+    )
+    ThemeName.NAVY -> Palette(
+        Color(92, 112, 214, 41), Color(123, 143, 237, 41), Color(0x804052B5), Color(0xFFB6C0FF), Color(92, 112, 214, 87)
+    )
+    ThemeName.NORD -> Palette(
+        Color(59, 66, 82, 89), Color(67, 76, 94, 110), Color(0x80434C5E), Color(0xFFA8D5DF), Color(136, 192, 208, 66)
+    )
+    ThemeName.METRO -> Palette(
+        Color(0xFF20232A), Color(0xFF293648), Color(0xFF224FCC), Color(0xFF91B5FF), Color(0xFF2E63F0)
+    )
+    ThemeName.HOLO -> Palette(
+        Color(0xFF22282C), Color(0xFF2C353B), Color(0xFF264755), Color(0xFF43CCF8), Color(0xFF24A8CE)
+    )
+    ThemeName.MATERIAL_EXPRESSIVE -> Palette(
+        Color(0x669C27B0), Color(0x88E91E63), Color(0x999C27B0), Color(0xFFFF80AB), Color(0x669C27B0)
+    )
+}
+
+val LocalPalette = staticCompositionLocalOf { paletteFor(ThemeName.AURORA) }
+val LocalRoundness = staticCompositionLocalOf { 12.dp }
+val LocalCardOpacity = staticCompositionLocalOf { 0.78f }
+val LocalThemeName = staticCompositionLocalOf { ThemeName.AURORA }
+
+@Composable
+fun shape(scale: Float = 1f): RoundedCornerShape = RoundedCornerShape(LocalRoundness.current * scale)
+
+@Composable
+fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val staticPalette = remember(settings.theme) { paletteFor(settings.theme) }
+    val radius = when (settings.theme) {
+        ThemeName.MATERIAL_EXPRESSIVE -> 28.dp
+        ThemeName.METRO, ThemeName.HOLO -> 0.dp
+        else -> settings.roundness.dp
+    }
+    val family = when (settings.appFont) {
+        AppFont.DEFAULT -> null
+        AppFont.SANS -> FontFamily.SansSerif
+        AppFont.CONDENSED -> androidx.compose.runtime.remember {
+            FontFamily(Typeface.create("sans-serif-condensed", Typeface.NORMAL))
+        }
+        AppFont.SERIF -> FontFamily.Serif
+        AppFont.MONOSPACE -> FontFamily.Monospace
+    }
+    val typography = remember(family, settings.boldText, settings.theme) {
+        fun styled(style: TextStyle, metroHeading: Boolean = false) = style.copy(
+            fontFamily = family ?: style.fontFamily,
+            fontWeight = when {
+                settings.boldText -> FontWeight.Bold
+                metroHeading && settings.theme == ThemeName.METRO -> FontWeight.Light
+                else -> style.fontWeight
+            }
+        )
+        val base = Typography()
+        base.copy(
+            displayLarge = styled(base.displayLarge, true),
+            displayMedium = styled(base.displayMedium, true),
+            displaySmall = styled(base.displaySmall, true),
+            headlineLarge = styled(base.headlineLarge, true),
+            headlineMedium = styled(base.headlineMedium, true),
+            headlineSmall = styled(base.headlineSmall, true),
+            titleLarge = styled(base.titleLarge),
+            titleMedium = styled(base.titleMedium),
+            titleSmall = styled(base.titleSmall),
+            bodyLarge = styled(base.bodyLarge),
+            bodyMedium = styled(base.bodyMedium),
+            bodySmall = styled(base.bodySmall),
+            labelLarge = styled(base.labelLarge),
+            labelMedium = styled(base.labelMedium),
+            labelSmall = styled(base.labelSmall)
+        )
+    }
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val colors = remember(context, configuration, settings.theme) {
+        when (settings.theme) {
+            ThemeName.AURORA -> darkColorScheme(
+                primary = staticPalette.link,
+                onPrimary = Color(0xFF0D2A23),
+                primaryContainer = staticPalette.button,
+                onPrimaryContainer = Color(0xFFD1F9EC),
+                secondary = Color(0xFFB6A7FF),
+                onSecondary = Color(0xFF231948),
+                background = Color(0xFF101420),
+                onBackground = Color(0xFFF0F3FC),
+                surface = Color(0xFF171D2C),
+                onSurface = Color(0xFFF0F3FC),
+                surfaceVariant = staticPalette.primary,
+                onSurfaceVariant = Color(0xFFD9E2F5),
+                outline = Color(0xFF536484)
+            )
+            ThemeName.MATERIAL_EXPRESSIVE -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    dynamicDarkColorScheme(context)
+                } else {
+                    darkColorScheme(
+                        primary = Color(0xFFFF80AB),
+                        onPrimary = Color(0xFF510023),
+                        primaryContainer = Color(0xFF7B1FA2),
+                        onPrimaryContainer = Color(0xFFF3E5F5),
+                        secondary = Color(0xFFEA80FC),
+                        onSecondary = Color(0xFF4A0072),
+                        secondaryContainer = Color(0xFF8E24AA),
+                        onSecondaryContainer = Color(0xFFFCE4EC),
+                        tertiary = Color(0xFF80D8FF),
+                        onTertiary = Color(0xFF00363A),
+                        background = Color(0xFF0D0814),
+                        onBackground = Color(0xFFF5EBF8),
+                        surface = Color(0xFF15101E),
+                        onSurface = Color(0xFFF5EBF8),
+                        surfaceVariant = Color(0xFF4A3B5C),
+                        onSurfaceVariant = Color(0xFFD8B4FE),
+                        outline = Color(0xFFBA68C8),
+                        error = Color(0xFFFFB4A9)
+                    )
+                }
+            }
+            else -> darkColorScheme(
+                primary = staticPalette.link,
+                onPrimary = Color.Black,
+                secondary = staticPalette.link,
+                background = when (settings.theme) {
+                    ThemeName.METRO -> Color(0xFF101115)
+                    ThemeName.HOLO -> Color(0xFF0B0F11)
+                    else -> Color(0xFF0F1218)
+                },
+                onBackground = Base.text,
+                surface = Color(0xFF141820),
+                onSurface = Base.text,
+                surfaceVariant = Color(0xFF222736),
+                onSurfaceVariant = Base.muted,
+                outline = Color(0x40FFFFFF)
+            )
+        }
+    }
+    val palette = remember(colors, staticPalette, settings.theme) { if (settings.theme == ThemeName.MATERIAL_EXPRESSIVE) {
+        Palette(
+            primary = colors.primaryContainer.copy(alpha = 0.45f),
+            hover = colors.primary.copy(alpha = 0.5f),
+            button = colors.primaryContainer,
+            link = colors.primary,
+            glow = colors.primary.copy(alpha = 0.35f)
+        )
+    } else {
+        staticPalette
+    } }
+    val shapes = remember(radius) { Shapes(
+        extraSmall = RoundedCornerShape(radius / 2),
+        small = RoundedCornerShape(radius),
+        medium = RoundedCornerShape(radius),
+        large = RoundedCornerShape(radius),
+        extraLarge = RoundedCornerShape(radius)
+    ) }
+    CompositionLocalProvider(
+        LocalPalette provides palette,
+        LocalRoundness provides radius,
+        LocalCardOpacity provides settings.cardOpacity,
+        LocalContentColor provides Base.text,
+        LocalThemeName provides settings.theme
+    ) {
+        MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+    }
+}
+
+@Composable
+fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Unit) {
+    val selectedWallpaper = remember(settings.wallpaperUri) { wallpaperModel(settings.wallpaperUri) }
+    val defaultWallpaper = when (settings.theme) {
+        ThemeName.BLUE, ThemeName.NAVY, ThemeName.NORD -> true
+        else -> false
+    }
+    val wallpaper = selectedWallpaper ?: dev.aurora.toolkit.R.drawable.background.takeIf { defaultWallpaper }
+    val background = MaterialTheme.colorScheme.background
+    val backdrop = remember(background) {
+        Brush.verticalGradient(listOf(Color(0xFF222842), background, Color(0xFF111C26)))
+    }
+    val modifier = if (settings.theme == ThemeName.AURORA && wallpaper == null) Modifier.background(backdrop)
+        else Modifier.background(background)
+    Box(Modifier.fillMaxSize().then(modifier)) {
+        if (wallpaper != null) {
+            val blur = if (selectedWallpaper == null) 16.dp else settings.wallpaperBlur.dp
+            val dim = if (selectedWallpaper == null) 0.45f else settings.wallpaperDim
+            AsyncImage(
+                model = wallpaper,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(blur)
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        }
+        content()
+    }
+}

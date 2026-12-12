@@ -1,5 +1,12 @@
 # Changelog
 
+## v2
+
+- Renamed the app to Aurora Toolkit and added the Aurora theme and a compact adaptive launcher icon with Material You support.
+- Added scrcpy screen mirroring and a SHA-256 file checker.
+- Added offline updates from signed .atk and APK files. Removed the Google Drive updater source.
+- Reduced repeated ADB scans, grouped binary detection, and removed continuous animation from Software update.
+
 ## v1.2
 
 - Added Windows Metro and Android Holo themes, 12 built-in wallpapers, and a custom wallpaper picker with blur and dimming controls.

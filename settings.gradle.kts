@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "JpedroToolkit"
+rootProject.name = "AuroraToolkit"
 include(":app")
