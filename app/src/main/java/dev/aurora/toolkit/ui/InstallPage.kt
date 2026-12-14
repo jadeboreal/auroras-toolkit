@@ -22,10 +22,11 @@ fun InstallPage(vm: ToolkitViewModel) {
         vm.addApks(uris)
     }
 
-    PageColumn("Install", "Install APKs on this phone or a connected one") {
+    PageColumn("Install", "Install apps on this phone or a connected one") {
         TargetCard(vm)
 
-        GlassCard(title = "APK files") {
+        GlassCard(title = "App files") {
+            Muted("Supports APK, ATK, APKM, compatible APKS, and APK-only XAPK or ZIP bundles.")
             if (vm.apks.isEmpty()) Muted("No files selected")
             vm.apks.toList().forEach { file ->
                 Row(
@@ -44,7 +45,7 @@ fun InstallPage(vm: ToolkitViewModel) {
                     SiteButton("Remove", { vm.removeApk(file) }, enabled = !vm.installRunning)
                 }
             }
-            SiteButton("Add APKs", { picker.launch(arrayOf("*/*")) }, enabled = !vm.installRunning)
+            SiteButton("Add app files", { picker.launch(arrayOf("*/*")) }, enabled = !vm.installRunning)
         }
 
         GlassCard(title = "Options") {
@@ -54,16 +55,18 @@ fun InstallPage(vm: ToolkitViewModel) {
                 checked = vm.installSplit,
                 onChange = { vm.installSplit = it }
             )
-            SwitchSetting(
-                title = "Allow downgrade",
-                checked = vm.installDowngrade,
-                onChange = { vm.installDowngrade = it }
-            )
-            SwitchSetting(
-                title = "Grant all permissions",
-                checked = vm.installGrant,
-                onChange = { vm.installGrant = it }
-            )
+            if (!vm.target.isLocal) {
+                SwitchSetting(
+                    title = "Allow downgrade",
+                    checked = vm.installDowngrade,
+                    onChange = { vm.installDowngrade = it }
+                )
+                SwitchSetting(
+                    title = "Grant all permissions",
+                    checked = vm.installGrant,
+                    onChange = { vm.installGrant = it }
+                )
+            }
         }
 
         SiteButton(

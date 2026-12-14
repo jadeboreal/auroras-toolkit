@@ -6,9 +6,11 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.RemoteViews
+import android.view.View
 import dev.aurora.toolkit.core.BatterySnapshot
 import dev.aurora.toolkit.core.ChipTemperature
 import dev.aurora.toolkit.core.DeviceTelemetry
@@ -63,6 +65,16 @@ enum class WidgetMetric(val label: String, val isHardware: Boolean = false) {
             return entries.filterTo(linkedSetOf()) { it.name in saved }.ifEmpty { setOf(CHARGE) }
         }
 
+        fun observe(context: Context, onChange: (Set<WidgetMetric>) -> Unit): () -> Unit {
+            val preferences = preferences(context)
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == "metrics" || key == null) onChange(selection(context))
+            }
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+            onChange(selection(context))
+            return { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+
         fun save(context: Context, selection: Set<WidgetMetric>) {
             preferences(context).edit().putStringSet("metrics", selection.mapTo(mutableSetOf()) { it.name }).apply()
             ToolkitWidget.refresh(context)
@@ -114,19 +126,37 @@ class ToolkitWidget : AppWidgetProvider() {
             val readings = if (WidgetMetric.SOC_TEMPERATURE in metrics && system != null && system.socTemperature == null) {
                 snapshot.copy(system = system.copy(socTemperature = authorizedTemperature(context)))
             } else snapshot
-            val lines = metrics.map { "${it.label.lowercase()}  ${it.display(context, readings)}" }
             val open = Intent(context, MainActivity::class.java)
                 .putExtra(if (metrics.any { it.isHardware }) MainActivity.OPEN_DEVICE else MainActivity.OPEN_BATTERY, true)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val click = PendingIntent.getActivity(context, 1, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             for (id in ids) {
-                val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 104)
+                val options = manager.getAppWidgetOptions(id)
+                val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: 104
+                val wide = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= 260
+                val columns = if (wide && metrics.size > 1) 2 else 1
                 val textScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
-                val rows = ((height - 26 - 19 * textScale) / (17 * textScale)).toInt().coerceAtLeast(1)
-                val visible = if (lines.size <= rows || rows == 1) lines.take(rows)
-                    else lines.take(rows - 1) + "+${lines.size - rows + 1} more · resize"
+                val rows = ((height - 22 - 18 * textScale) / (11 + 24 * textScale)).toInt().coerceAtLeast(1)
+                val visible = metrics.take(rows * columns)
+                val hidden = metrics.size - visible.size
                 val view = RemoteViews(context.packageName, R.layout.toolkit_widget)
-                view.setTextViewText(R.id.toolkit_widget_values, visible.joinToString("\n"))
+                view.setTextViewText(R.id.toolkit_widget_title, context.getString(R.string.widget_name))
+                view.setViewVisibility(R.id.toolkit_widget_count, if (hidden > 0) View.VISIBLE else View.GONE)
+                view.setTextViewText(R.id.toolkit_widget_count, "+$hidden")
+                view.setContentDescription(R.id.toolkit_widget_count, "$hidden more readings. Resize widget to show more.")
+                view.removeAllViews(R.id.toolkit_widget_values)
+                visible.chunked(columns).forEach { group ->
+                    val row = RemoteViews(context.packageName, R.layout.toolkit_widget_row)
+                    group.forEachIndexed { index, metric ->
+                        val slot = if (index == 0) R.id.toolkit_widget_first else R.id.toolkit_widget_second
+                        val tile = RemoteViews(context.packageName, R.layout.toolkit_widget_metric)
+                        tile.setTextViewText(R.id.toolkit_widget_metric_label, metric.label.lowercase())
+                        tile.setTextViewText(R.id.toolkit_widget_metric_value, metric.display(context, readings))
+                        row.addView(slot, tile)
+                    }
+                    row.setViewVisibility(R.id.toolkit_widget_second, if (columns == 2) View.VISIBLE else View.GONE)
+                    view.addView(R.id.toolkit_widget_values, row)
+                }
                 view.setOnClickPendingIntent(R.id.toolkit_widget_root, click)
                 manager.updateAppWidget(id, view)
             }

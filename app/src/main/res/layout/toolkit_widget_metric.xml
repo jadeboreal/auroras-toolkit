@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/toolkit_widget_tile"
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="3dp"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/toolkit_widget_metric_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="#B4C3D8"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/toolkit_widget_metric_value"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:fontFamily="sans-serif-medium"
+        android:textColor="#F0FFF9"
+        android:textSize="14sp" />
+</LinearLayout>

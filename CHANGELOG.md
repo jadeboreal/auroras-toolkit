@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.3-beta.2
+
+- Tabs use their available width. Classic scrolls only when the full set overflows. Fit All and Compact shrink tab labels and spacing when needed.
+- Redesigned Home and Android launcher widgets with reading tiles. Move widget configuration to **Settings → Widgets**. The launcher widget adapts to its size and shows the number of hidden readings.
+- Added **Select all apps in this category** in Debloat & App Manager. It respects the active search, app-type, and risk filters, and can clear the same results without clearing other selections. Bulk uninstall asks for confirmation.
+- The Install tab accepts signed APK and ATK files, ZIP-based APKM bundles, compatible device-specific APKS archives, and APK-only XAPK and ZIP bundles. Android confirms local installs of single APKs and split sets. Extra OBB game files and ambiguous multi-variant bundles need a compatible export.
+- Included the beta 1 changes in the beta 2 release notes and in-app changelog.
+
 ## v2.3-beta.1
 
 - Tablet pages scroll from either side of the centered content. All tab-bar styles use the available tablet width.

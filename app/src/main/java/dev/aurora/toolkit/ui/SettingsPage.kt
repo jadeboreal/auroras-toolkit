@@ -106,6 +106,8 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
             )
         }
 
+        WidgetSettings()
+
         GlassCard(title = "Toolkit font") {
             ChoiceRow("Font family", AppFont.entries, settings.appFont, { it.label }) { vm.set(Keys.APP_FONT, it.name) }
             SwitchSetting("Bold Toolkit text", settings.boldText, { vm.set(Keys.BOLD_TEXT, it) })

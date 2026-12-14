@@ -25,7 +25,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -44,8 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -100,6 +104,14 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                    Text("• Tabs fit available width. Classic scrolls on overflow, while Fit All and Compact shrink.")
+                    Text("• Updated widget designs and moved widget controls to Settings.")
+                    Text("• App Manager can select all matching apps in a category. Bulk removal asks for confirmation.")
+                    Text("• Install accepts APK, ATK, APKM, compatible APKS, and APK-only XAPK and ZIP bundles.")
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Toolkit v2.3-beta.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
                     Text("• Tablet gutters scroll and the tab bar spans the available width.")
                     Text("• Widgets can show SoC temperature, internal storage, and available RAM.")
                     Text("• Device shows your processor name and a manufacturer product image when available.")
@@ -332,108 +344,75 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
     val palette = LocalPalette.current
     val navShape = shape()
     val holo = LocalThemeName.current == ThemeName.HOLO
-    val primaryPages = listOf(Page.HOME, Page.DEVICE, Page.BATTERY, Page.APPS, Page.SETTINGS)
+    val compact = layout == NavLayout.COMPACT
+    val compactPages = listOf(Page.HOME, Page.DEVICE, Page.BATTERY, Page.APPS, Page.SETTINGS)
+    val tabs: List<Page?> = if (compact) compactPages + listOf(null) else Page.entries.filter { it.inTabs }
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
+    val labelStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp)
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val scrollState = rememberScrollState()
+    val motion = LocalInterfaceMotion.current
+    val labels = tabs.map { page ->
+        when {
+            page == null -> "more"
+            style == NavStyle.ICONS || page == Page.HOME -> page.emoji
+            else -> page.title.lowercase(java.util.Locale.ROOT)
+        }
+    }
+    val widths = labels.map { label ->
+        with(density) { measurer.measure(AnnotatedString(label), style = labelStyle, maxLines = 1).size.width.toDp() } + 24.dp
+    }
+
     BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(horizontal = if (layout == NavLayout.CLASSIC) 12.dp else 4.dp, vertical = 8.dp).then(modifier),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp).then(modifier),
         contentAlignment = Alignment.Center
     ) {
-        val wide = maxWidth >= 576.dp
-        if (layout != NavLayout.CLASSIC) {
-            Row(
-                modifier = Modifier
-                    .then(if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp))
-                    .clip(navShape)
-                    .background(Color.Black.copy(alpha = 0.25f))
-                    .background(palette.primary)
-                    .border(1.dp, Base.border, navShape)
-                    .padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(1.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val compact = layout == NavLayout.COMPACT
-                val tabs = if (compact) primaryPages else Page.entries.filter { it.inTabs }
-                tabs.forEach { page ->
-                    val selected = page == current
-                    val selectionColor by animateColorAsState(
-                        if (selected) palette.button else Color.Transparent,
-                        if (LocalInterfaceMotion.current) tween(180) else snap(), label = "tab selection"
-                    )
-                    val label = if (style == NavStyle.ICONS || page == Page.HOME) page.emoji else page.title
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(shape(0.6f))
-                            .background(selectionColor)
-                            .clickable { onSelect(page) }
-                            .semantics { contentDescription = page.title }
-                            .padding(vertical = if (compact) 13.dp else 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact || wide) 12.sp else 10.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (holo && selected) palette.link else Color.White
-                        )
-                        if (holo && selected) {
-                            HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = palette.link, thickness = 2.dp)
+        val naturalWidth = widths.fold(4.dp) { total, width -> total + width }
+        val overflow = layout == NavLayout.CLASSIC && naturalWidth > maxWidth
+        val fontScale = if (overflow) 1f else (maxWidth / naturalWidth).coerceIn(0.62f, 1f)
+        val viewport = Modifier.fillMaxWidth().clip(navShape)
+            .background(palette.primary).border(1.dp, Base.border, navShape)
+        Row(
+            viewport.then(if (overflow) Modifier.horizontalScroll(scrollState) else Modifier)
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEachIndexed { index, page ->
+                val selected = if (page != null) page == current else current !in compactPages
+                val selectionColor by animateColorAsState(
+                    if (selected) palette.button else Color.Transparent,
+                    if (motion) tween(180) else snap(), label = "tab selection"
+                )
+                Box(
+                    (if (overflow) Modifier.width(widths[index]) else Modifier.weight(widths[index].value))
+                        .heightIn(min = 48.dp)
+                        .clip(shape(0.7f))
+                        .background(selectionColor)
+                        .clickable {
+                            if (page == null) toolsOpen = true else onSelect(page)
                         }
-                    }
-                }
-                if (compact) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        .semantics { contentDescription = (page?.title ?: "More").lowercase(java.util.Locale.ROOT) },
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        "More", style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.clip(shape(0.6f))
-                            .background(if (current !in primaryPages) palette.button else Color.Transparent)
-                            .clickable { toolsOpen = true }.padding(horizontal = 8.dp, vertical = 13.dp)
+                        labels[index],
+                        style = labelStyle.copy(fontSize = labelStyle.fontSize * fontScale),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (holo && selected) palette.link else Color.White
                     )
-                    DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                        Page.entries.filter { it !in primaryPages && it.inTabs }.forEach { page ->
-                            DropdownMenuItem(text = { Text(page.title) }, onClick = {
-                                toolsOpen = false
-                                onSelect(page)
-                            })
-                        }
+                    if (holo && selected) {
+                        HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = palette.link, thickness = 2.dp)
                     }
-                }
-            }
-        } else {
-            Row(
-                Modifier
-                    .then(if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 560.dp))
-                    .clip(navShape)
-                    .background(Color.Black.copy(alpha = 0.25f))
-                    .background(palette.primary)
-                    .border(1.dp, Base.border, navShape)
-                    .horizontalScroll(rememberScrollState())
-                    .then(if (wide) Modifier.widthIn(min = maxWidth) else Modifier)
-                    .padding(4.dp),
-                horizontalArrangement = if (wide) Arrangement.SpaceEvenly else Arrangement.spacedBy(2.dp)
-            ) {
-                Page.entries.filter { it.inTabs }.forEach { page ->
-                    val selected = page == current
-                    val selectionColor by animateColorAsState(
-                        if (selected) palette.button else Color.Transparent,
-                        if (LocalInterfaceMotion.current) tween(180) else snap(), label = "tab selection"
-                    )
-                    val label = if (style == NavStyle.ICONS || page == Page.HOME) page.emoji else page.title
-                    Box(
-                        Modifier
-                            .clip(shape(0.7f))
-                            .background(selectionColor)
-                            .clickable { onSelect(page) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (holo && selected) palette.link else Color.White
-                        )
-                        if (holo && selected) {
-                            HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = palette.link, thickness = 2.dp)
+                    if (page == null) {
+                        DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
+                            Page.entries.filter { it !in compactPages && it.inTabs }.forEach { tool ->
+                                DropdownMenuItem(text = { Text(tool.title) }, onClick = {
+                                    toolsOpen = false
+                                    onSelect(tool)
+                                })
+                            }
                         }
                     }
                 }

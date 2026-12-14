@@ -16,6 +16,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -23,7 +24,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,12 +45,41 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@Composable
+private fun rememberWidgetSelection(): Set<WidgetMetric> {
+    val context = LocalContext.current.applicationContext
+    var selected by remember(context) { mutableStateOf(WidgetMetric.selection(context)) }
+    DisposableEffect(context) {
+        val unsubscribe = WidgetMetric.observe(context) { selected = it }
+        onDispose { unsubscribe() }
+    }
+    return selected
+}
+
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WidgetSettings() {
+    val context = LocalContext.current.applicationContext
+    val selected = rememberWidgetSelection()
+    GlassCard(title = "Widgets") {
+        Muted("Choose the readings for Toolkit Home and the Android launcher widget.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WidgetMetric.entries.forEach { metric ->
+                FilterChip(
+                    selected = metric in selected,
+                    enabled = metric !in selected || selected.size > 1,
+                    onClick = { WidgetMetric.save(context, if (metric in selected) selected - metric else selected + metric) },
+                    label = { Text(metric.label) }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun DashboardWidgets(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     val context = LocalContext.current.applicationContext
-    var selected by remember { mutableStateOf(WidgetMetric.selection(context)) }
-    var editing by rememberSaveable { mutableStateOf(false) }
+    val selected = rememberWidgetSelection()
     var refresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     val backend by vm.activeBackend.collectAsStateWithLifecycle()
@@ -64,36 +93,19 @@ fun DashboardWidgets(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     }
 
     GlassCard {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("My widgets", style = MaterialTheme.typography.titleLarge)
-            SiteButton(if (editing) "Done" else "Customize", { editing = !editing })
-        }
-        if (editing) {
-            Muted("Choose the readings shown here and on your Android home screen widgets.")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WidgetMetric.entries.forEach { metric ->
-                    FilterChip(
-                        selected = metric in selected, enabled = metric !in selected || selected.size > 1,
-                        onClick = {
-                            selected = if (metric in selected) selected - metric else selected + metric
-                            WidgetMetric.save(context, selected)
-                        },
-                        label = { Text(metric.label) }
-                    )
-                }
-            }
-        }
+        Text("Device readings", style = MaterialTheme.typography.titleLarge)
         readings?.let { snapshot ->
             WidgetMetric.entries.filter { it in selected }.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (metric in pair) {
                         Column(
-                            Modifier.weight(1f).clip(shape(0.75f))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                            Modifier.weight(1f).clip(shape())
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(metric.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
-                            Text(metric.display(context, snapshot), style = MaterialTheme.typography.titleMedium, preserveCase = true)
+                            Text(metric.display(context, snapshot), style = MaterialTheme.typography.titleMedium, color = LocalPalette.current.link, preserveCase = true)
                         }
                     }
                 }

@@ -38,6 +38,12 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/toolkit_widget_info" />
         </receiver>
 
+        <activity
+            android:name=".core.InstallResultActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

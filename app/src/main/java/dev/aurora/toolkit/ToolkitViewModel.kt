@@ -9,7 +9,6 @@ import android.content.Context
 import android.view.Surface
 import android.os.Build
 import android.telephony.TelephonyManager
-import androidx.core.content.FileProvider
 import java.io.File
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -28,6 +27,7 @@ import dev.aurora.toolkit.ui.isValidImei
 import dev.aurora.toolkit.core.ConnectedDevice
 import dev.aurora.toolkit.core.ChipTemperature
 import dev.aurora.toolkit.core.DeviceTelemetry
+import dev.aurora.toolkit.core.InstallFiles
 import dev.aurora.toolkit.core.KnoxReport
 import dev.aurora.toolkit.core.PowerAction
 import dev.aurora.toolkit.core.RootReport
@@ -927,75 +927,77 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     fun install() {
         if (installRunning || apks.isEmpty()) return
         val current = target
-        if (current.isLocal) {
-            if (installSplit) {
-                installLog.push("Split-set installs on this phone use Android's PackageInstaller and aren't available in this simple installer flow. Turn off split-set and install a single APK, or use root/Shizuku for advanced installs.")
-                return
-            }
-            viewModelScope.launch {
-                installRunning = true
-                try {
-                    val file = apks.first()
-                    val context = getApplication<Application>()
-                    if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:${context.packageName}")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                        installLog.push("Allow Toolkit to install unknown apps in Android Settings, then tap Install again.")
-                        return@launch
-                    }
-                    val installerDir = File(context.cacheDir, "installer").apply { mkdirs() }
-                    val safeName = file.name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    val apkFile = File(installerDir, safeName.ifBlank { "selected.apk" })
-                    context.contentResolver.openInputStream(file.uri)?.use { input ->
-                        apkFile.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("Couldn't read the selected APK")
-                    val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.files", apkFile)
-                    val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-                        data = contentUri
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                    apks.remove(file)
-                    installLog.push("Opened Android's installer for ${file.name}. Confirm the installation in Android.")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    installLog.push("Installer error: ${e.message}")
-                } finally {
-                    installRunning = false
-                }
-            }
+        val context = getApplication<Application>()
+        val files = apks.toList()
+        val asSplit = installSplit
+        if (asSplit && files.any { InstallFiles.isArchive(it.name) }) {
+            installLog.push("Turn off the manual split option. Each bundle already contains its own APK set.")
             return
         }
-
+        if (current.isLocal && !context.packageManager.canRequestPackageInstalls()) {
+            val permission = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(permission)
+            installLog.push("Allow Toolkit to install unknown apps in Android Settings, then tap Install again.")
+            return
+        }
+        val flags = buildString {
+            append("-r")
+            if (installDowngrade) append(" -d")
+            if (installGrant) append(" -g")
+        }
+        val jobs = if (asSplit) listOf(files) else files.map(::listOf).let { if (current.isLocal) it.take(1) else it }
+        installRunning = true
         viewModelScope.launch {
-            installRunning = true
             try {
-                val flags = buildString {
-                    append("-r")
-                    if (installDowngrade) append(" -d")
-                    if (installGrant) append(" -g")
-                }
-                val files = apks.toList()
-                val paths = files.map { stager.pathFor(it.uri) }
-                val jobs = if (installSplit) {
-                    listOf("${files.size} APKs as one split set" to installCommand(current, "install-multiple", flags, paths))
-                } else {
-                    files.indices.map { files[it].name to installCommand(current, "install", flags, listOf(paths[it])) }
-                }
-                for ((name, command) in jobs) {
-                    installLog.push("Installing $name on ${current.label}")
-                    toolbox.stream(command).collect { installLog.push(it) }
+                for (job in jobs) {
+                    val title = if (job.size == 1) job.first().name else "${job.size} APKs as one split set"
+                    installLog.push("Preparing $title for ${current.label}…")
+                    val result = withContext(Dispatchers.IO) {
+                        installFiles(context, current, job, flags)
+                    }
+                    installLog.push(result)
+                    if (current.isLocal) apks.removeAll(job.toSet())
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                installLog.push("Error: ${e.message}")
+                installLog.push("Installer error: ${e.message}")
             } finally {
                 installRunning = false
+            }
+        }
+    }
+
+    private suspend fun installFiles(context: Context, target: Target, job: List<PickedFile>, flags: String): String {
+        val directory = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "install-").toFile()
+        val remoteFiles = mutableListOf<String>()
+        try {
+            val files = job.flatMapIndexed { index, file ->
+                val destination = File(directory, index.toString()).apply { check(mkdir()) }
+                val input = context.contentResolver.openInputStream(file.uri) ?: error("Could not read ${file.name}.")
+                input.use { InstallFiles.prepare(file.name, it, destination) }
+            }
+            if (target.isLocal) {
+                InstallFiles.submit(context, files)
+                return "Submitted ${files.size} APK(s) to Android. Confirm installation when prompted."
+            }
+            val sessionToolbox = toolbox.pinned()
+            files.forEachIndexed { index, apk ->
+                val name = "${directory.name}-$index.apk"
+                remoteFiles.add("${dev.aurora.toolkit.core.Paths.STAGED}/$name")
+                apk.inputStream().use { sessionToolbox.stage(name, it) }
+            }
+            val subcommand = if (files.size == 1) "install" else "install-multiple"
+            val result = sessionToolbox.run(installCommand(target, subcommand, flags, remoteFiles))
+            check(result.ok) { result.output.ifBlank { "ADB installer failed." } }
+            return result.output.ifBlank { "Installation completed." }
+        } finally {
+            directory.deleteRecursively()
+            if (remoteFiles.isNotEmpty()) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    runCatching { toolbox.run("rm -f -- ${remoteFiles.joinToString(" ") { quote(it) }}") }
+                }
             }
         }
     }
