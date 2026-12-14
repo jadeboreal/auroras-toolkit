@@ -1,11 +1,17 @@
 # Changelog
 
-## v2
+## v2 (Toolkit v2.0.1)
 
-- Renamed the app to Aurora Toolkit and added the Aurora theme and a compact adaptive launcher icon with Material You support.
-- Added scrcpy screen mirroring and a SHA-256 file checker.
-- Added offline updates from signed .atk and APK files. Removed the Google Drive updater source.
-- Reduced repeated ADB scans, grouped binary detection, and removed continuous animation from Software update.
+- Renamed the Android app to Toolkit. Refreshed the Aurora theme with a new palette, a dashboard, and a compact navigation bar. The adaptive launcher icon has smaller artwork and supports Material You.
+- Added a Battery tab for charge, charging status, condition, temperature, voltage, estimated capacity retention, and cycle count. Capacity and cycle data appear when the device reports them.
+- Added customizable battery widgets to Toolkit Home and the Android home screen. Choose which readings to show, including charge, battery health, temperature, and cycles.
+- Added a hardware section to Device with SoC, GPU, available CPU cores, supported ABIs, RAM, and storage. Battery and hardware views support this phone and an authorized ADB target.
+- Added an Apps tab with a fullscreen launcher and Debloat & App Manager. Both share System/User and Recommended, Advanced, Expert, Unsafe, and Unlisted removal tags and filters.
+- Added scrcpy screen mirroring with three quality settings and a SHA-256 file checker.
+- Software Update checks GitHub Releases for signed `.atk` files. It reports whether the channel is older or up to date, and downloads a newer build before opening Android’s installer.
+- Added **Update with File** for signed `.atk` and APK files. Toolkit validates their package and signing certificate, reports when the same build is installed, and asks before submitting an older build to Android’s installer. Android can block downgrades.
+- Removed the Google Drive updater source. Reduced repeated ADB scans, grouped binary detection, and removed continuous animation from Software Update.
+- Fresh launches and upgrades show the current release notes. **Settings → Changelog** shows the full history.
 
 ## v1.2
 

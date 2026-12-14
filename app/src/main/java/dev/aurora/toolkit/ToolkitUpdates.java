@@ -4,8 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.URI;
 import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,8 +14,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class ToolkitUpdates {
-    private static final String REPOSITORY = "/jpedrothejo/aurorastoolkit/releases";
-    private static final String RELEASES_API = "https://api.github.com/repos" + REPOSITORY;
+    private static final String RELEASES_API = "https://api.github.com/repositories/1429091004/releases";
     private static final Pattern VERSION = Pattern.compile(
             "(?i)^(?:release[._-])?([vb])?(\\d+)(?:\\.(\\d+)(?:\\.(\\d+))?)?(?:[-.]?(beta|b)[.-]?(\\d+))?$");
 
@@ -69,16 +68,17 @@ public final class ToolkitUpdates {
     }
 
     static Result latestUpdate(JSONArray releases, boolean beta, String currentVersion) {
-        Version best = Version.parse(currentVersion);
-        if (best == null) throw new IllegalArgumentException("Invalid installed version");
+        Version installed = Version.parse(currentVersion);
+        if (installed == null) throw new IllegalArgumentException("Invalid installed version");
+        Version best = null;
         String bestUrl = null;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.optJSONObject(i);
             if (release == null || release.optBoolean("draft")) continue;
             boolean prerelease = release.optBoolean("prerelease");
             if (prerelease && !beta) continue;
-            Version releaseVersion = Version.parse(release.optString("tag_name"));
-            if (releaseVersion == null) releaseVersion = Version.parse(release.optString("name"));
+            Version releaseVersion = Version.parse(release.optString("name"));
+            if (releaseVersion == null) releaseVersion = Version.parse(release.optString("tag_name"));
             JSONArray assets = release.optJSONArray("assets");
             if (assets == null) continue;
             for (int j = 0; j < assets.length(); j++) {
@@ -86,33 +86,35 @@ public final class ToolkitUpdates {
                 if (asset == null) continue;
                 String name = asset.optString("name");
                 String url = asset.optString("browser_download_url");
-                if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk") || !isReleaseApk(url)) continue;
+                if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".atk") || !isReleaseApk(url)) continue;
                 Version version = Version.parse(name.substring(0, name.length() - 4));
                 if (version == null) version = releaseVersion;
                 if (version == null || (version.beta || prerelease) != beta) continue;
                 if (prerelease && !version.beta) {
                     version = new Version(version.major, version.minor, version.patch, true, 0);
                 }
-                if (version.compareTo(best) > 0) {
+                if (best == null || version.compareTo(best) > 0) {
                     best = version;
                     bestUrl = url;
                 }
             }
         }
-        String channel = beta ? "Beta" : "Stable";
-        if (bestUrl == null) return new Result("No newer " + channel.toLowerCase(java.util.Locale.ROOT) + " APK found", null);
-        return new Result("New " + channel.toLowerCase(java.util.Locale.ROOT) + " update available: " + best + "!", bestUrl);
+        String channel = beta ? "beta" : "stable";
+        if (best == null) return new Result("No .atk file found on the " + channel + " channel.", null);
+        int comparison = best.compareTo(installed);
+        if (comparison == 0) return new Result("You already have the latest " + channel + " version (" + best + ").", null);
+        if (comparison < 0) return new Result("GitHub’s latest " + channel + " version (" + best + ") is older than this build.", null);
+        return new Result("Found " + best + ". Preparing the update…", bestUrl);
     }
 
     static boolean isReleaseApk(String url) {
         try {
             URI uri = URI.create(url);
-            return "https".equalsIgnoreCase(uri.getScheme())
-                    && "github.com".equalsIgnoreCase(uri.getHost())
-                    && uri.getPort() == -1 && uri.getUserInfo() == null
-                    && uri.getRawQuery() == null && uri.getRawFragment() == null
-                    && uri.getPath().toLowerCase(java.util.Locale.ROOT).startsWith(REPOSITORY + "/download/")
-                    && uri.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
+            String path = uri.getPath();
+            return "https".equalsIgnoreCase(uri.getScheme()) && "github.com".equalsIgnoreCase(uri.getHost())
+                    && uri.getPort() == -1 && uri.getUserInfo() == null && uri.getRawQuery() == null
+                    && uri.getRawFragment() == null && path != null
+                    && path.toLowerCase(java.util.Locale.ROOT).matches("/[^/]+/[^/]+/releases/download/[^/]+/[^/]+\\.atk");
         } catch (IllegalArgumentException error) {
             return false;
         }

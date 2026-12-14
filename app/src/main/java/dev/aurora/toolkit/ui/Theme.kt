@@ -52,7 +52,7 @@ object Base {
 
 fun paletteFor(theme: ThemeName): Palette = when (theme) {
     ThemeName.AURORA -> Palette(
-        Color(0xFF1B2436), Color(0xFF303D55), Color(0xFF264741), Color(0xFF9BEAD4), Color(0xFFB6A7FF)
+        Color(0xFF172234), Color(0xFF27354C), Color(0xFF244A45), Color(0xFFA6F5DE), Color(0xFFC4B5FD)
     )
     ThemeName.BLUE -> Palette(
         Color(0x335D94C2), Color(0x33569CD6), Color(0x804A8AC7), Color(0xFF8EC5FF), Color(0x4D5D94C2)
@@ -138,9 +138,9 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
                 onPrimaryContainer = Color(0xFFD1F9EC),
                 secondary = Color(0xFFB6A7FF),
                 onSecondary = Color(0xFF231948),
-                background = Color(0xFF101420),
+                background = Color(0xFF0D1421),
                 onBackground = Color(0xFFF0F3FC),
-                surface = Color(0xFF171D2C),
+                surface = Color(0xFF161F30),
                 onSurface = Color(0xFFF0F3FC),
                 surfaceVariant = staticPalette.primary,
                 onSurfaceVariant = Color(0xFFD9E2F5),
@@ -223,7 +223,7 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
 fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Unit) {
     val selectedWallpaper = remember(settings.wallpaperUri) { wallpaperModel(settings.wallpaperUri) }
     val defaultWallpaper = when (settings.theme) {
-        ThemeName.BLUE, ThemeName.NAVY, ThemeName.NORD -> true
+        ThemeName.AURORA, ThemeName.BLUE, ThemeName.NAVY, ThemeName.NORD -> true
         else -> false
     }
     val wallpaper = selectedWallpaper ?: dev.aurora.toolkit.R.drawable.background.takeIf { defaultWallpaper }
@@ -235,8 +235,8 @@ fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Uni
         else Modifier.background(background)
     Box(Modifier.fillMaxSize().then(modifier)) {
         if (wallpaper != null) {
-            val blur = if (selectedWallpaper == null) 16.dp else settings.wallpaperBlur.dp
-            val dim = if (selectedWallpaper == null) 0.45f else settings.wallpaperDim
+            val blur = settings.wallpaperBlur.dp
+            val dim = settings.wallpaperDim
             AsyncImage(
                 model = wallpaper,
                 contentDescription = null,

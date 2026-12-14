@@ -26,6 +26,7 @@ import dev.aurora.toolkit.core.BackendKind
 import dev.aurora.toolkit.core.Checks
 import dev.aurora.toolkit.ui.isValidImei
 import dev.aurora.toolkit.core.ConnectedDevice
+import dev.aurora.toolkit.core.DeviceTelemetry
 import dev.aurora.toolkit.core.KnoxReport
 import dev.aurora.toolkit.core.PowerAction
 import dev.aurora.toolkit.core.RootReport
@@ -83,7 +84,8 @@ data class AppPackage(
     val packageName: String,
     val label: String,
     val isSystem: Boolean,
-    val removalRisk: RemovalRisk
+    val removalRisk: RemovalRisk,
+    val launchable: Boolean
 )
 
 fun SnapshotStateList<String>.push(line: String, cap: Int = 3000) {
@@ -402,6 +404,17 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    suspend fun readBattery(current: Target) = withContext(Dispatchers.IO) {
+        if (current.isLocal) DeviceTelemetry.battery(getApplication<Application>())
+        else DeviceTelemetry.remoteBattery(runOnTarget(current, DeviceTelemetry.batteryCommand))
+    }
+
+    suspend fun readHardware(current: Target) = withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        if (current.isLocal) DeviceTelemetry.hardware(app)
+        else DeviceTelemetry.remoteHardware(app, runOnTarget(current, DeviceTelemetry.hardwareCommand))
+    }
+
     private suspend fun runOnTarget(current: Target, command: String): String {
         val result = toolbox.run(if (current.isLocal) command else current.shell(command))
         check(result.ok) { result.output.ifBlank { "Command failed (${result.code})" } }
@@ -416,13 +429,9 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         } else {
+            val current = target
             viewModelScope.launch(Dispatchers.IO) {
-                runCatching {
-                    val cmd = target.shell("monkey -p $packageName -c android.intent.category.LAUNCHER 1")
-                    toolbox.run(cmd)
-                }.onFailure {
-                    runCatching { toolbox.run("su -c 'monkey -p $packageName -c android.intent.category.LAUNCHER 1'") }
-                }
+                toolbox.run(current.shell("monkey -p ${quote(packageName)} -c android.intent.category.LAUNCHER 1"))
             }
         }
     }
@@ -455,7 +464,11 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     var showChangelogDialog by mutableStateOf(false)
         private set
 
-    fun openChangelog() {
+    var showFullChangelog by mutableStateOf(false)
+        private set
+
+    fun openChangelog(fullHistory: Boolean = false) {
+        showFullChangelog = fullHistory
         showChangelogDialog = true
     }
 
@@ -521,11 +534,19 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             system = visible.values.filter { it.flags and flags != 0 }.mapTo(mutableSetOf()) { it.packageName }
             packages = visible.keys
         }
+        val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val launchable = if (current.isLocal) {
+            pm.queryIntentActivities(launchIntent, 0).mapTo(mutableSetOf()) { it.activityInfo.packageName }
+        } else {
+            val command = current.shell("cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
+            val component = Regex("""([a-zA-Z0-9_.]+)/[a-zA-Z0-9_.$]+""")
+            toolbox.run(command).output.lineSequence().mapNotNull { component.matchEntire(it.trim())?.groupValues?.get(1) }.toSet()
+        }
         return packages.map { packageName ->
             val label = visible[packageName]?.loadLabel(pm)?.toString()?.takeIf(String::isNotBlank) ?: packageName
             val risk = if (packageName == app.packageName) RemovalRisk.UNSAFE
                 else removalLevels[packageName] ?: RemovalRisk.UNLISTED
-            AppPackage(packageName, label, packageName in system, risk)
+            AppPackage(packageName, label, packageName in system, risk, packageName in launchable)
         }.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
     }
 
@@ -564,7 +585,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     var updateDownloadUrl by mutableStateOf<String?>(null)
         private set
 
-    fun checkForUpdates() {
+    fun checkForUpdates(context: Context) {
         if (updateChecking || updateDownloading) return
         updateChecking = true
         updateResultNote = null
@@ -583,7 +604,18 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             } finally {
                 updateChecking = false
             }
+            if (updateDownloadUrl != null) downloadAndInstallUpdate(context)
         }
+    }
+
+    var downgradeRequest by mutableStateOf<ToolkitUpdateInstaller.DowngradeRequired?>(null)
+        private set
+
+    fun dismissDowngrade() {
+        ToolkitUpdateInstaller.discard(getApplication<Application>())
+        downgradeRequest = null
+        updatePending = false
+        updateResultNote = "Downgrade cancelled."
     }
 
     var updatePending by mutableStateOf(ToolkitUpdateInstaller.hasPending(application))
@@ -597,12 +629,13 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     fun updateWithFile(context: Context, uri: Uri) =
         runUpdateInstall(context, "Verifying update file…") { ToolkitUpdateInstaller.openFile(it, uri) }
 
-    fun continueUpdate(context: Context) =
-        runUpdateInstall(context, "Opening update…", ToolkitUpdateInstaller::openPending)
+    fun continueUpdate(context: Context, allowOlder: Boolean = false) =
+        runUpdateInstall(context, "Opening update…") { ToolkitUpdateInstaller.openPending(it, allowOlder) }
 
     private fun runUpdateInstall(context: Context, status: String, action: (Context) -> String) {
         if (updateChecking || updateDownloading) return
         updateDownloading = true
+        downgradeRequest = null
         updateResultNote = status
         val app = context.applicationContext
         viewModelScope.launch {
@@ -610,6 +643,9 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                 updateResultNote = withContext(Dispatchers.IO) { action(app) }
             } catch (error: CancellationException) {
                 throw error
+            } catch (older: ToolkitUpdateInstaller.DowngradeRequired) {
+                downgradeRequest = older
+                updateResultNote = "The selected file is an older build."
             } catch (error: Exception) {
                 updateResultNote = "Could not open update: ${error.message}"
             } finally {

@@ -1,7 +1,6 @@
 package dev.aurora.toolkit.ui
 
 import android.os.Build
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +18,6 @@ import dev.aurora.toolkit.ToolkitViewModel
 
 @Composable
 fun DevicePage(vm: ToolkitViewModel) {
-    val ctx = LocalContext.current
     LaunchedEffect(Unit) {
         if (vm.rootReport == null && !vm.checking) vm.runChecks()
         vm.loadImei()
@@ -31,8 +29,9 @@ fun DevicePage(vm: ToolkitViewModel) {
     val knox = vm.knoxReport
     val props = vm.deviceProps
 
-    PageColumn("Device", "Root, Knox and basic info for the selected phone") {
+    PageColumn("Device", "Hardware, Android build, root and Knox") {
         TargetCard(vm)
+        HardwareCard(vm)
         GlassCard(title = "This phone") {
             InfoRow("Manufacturer", Build.MANUFACTURER.ifBlank { "Unknown" })
             InfoRow("Brand", Build.BRAND.ifBlank { "Unknown" })

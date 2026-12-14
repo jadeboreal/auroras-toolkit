@@ -24,11 +24,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +42,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.aurora.toolkit.BuildConfig
@@ -52,7 +56,9 @@ import dev.aurora.toolkit.data.NavPosition
 
 enum class Page(val title: String, val emoji: String, val description: String, val tool: Boolean) {
     HOME("Home", "🏠", "Access and connected phones", false),
-    DEVICE("Device", "🔍", "Check root, Knox and basic info on this or a connected phone", true),
+    DEVICE("Device", "🔍", "See hardware, root and Knox on the selected phone", true),
+    BATTERY("Battery", "🔋", "See charge, health, cycles and temperature", true),
+    APPS("Apps", "▦", "Open apps and review removal risk", true),
     IMEI("IMEI Check", "🪪", "Check FRP, iCloud lock, blacklist status and model via IMEI", true),
     FLASH("Flash", "⚡", "Flash Samsung firmware to a phone in Download mode with odin4", true),
     INSTALL("Install", "📦", "Install one or many APKs, or a split set", true),
@@ -70,93 +76,100 @@ enum class Page(val title: String, val emoji: String, val description: String, v
 const val CURRENT_APP_VERSION = BuildConfig.VERSION_NAME
 
 @Composable
-private fun ChangelogDialog(onDismiss: () -> Unit) {
+private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         shape = shape(),
-        title = { Text("What's new in Aurora Toolkit") },
+        title = { Text(if (fullHistory) "Toolkit changelog" else "What's new in Toolkit") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("v2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Renamed to Aurora Toolkit and added the Aurora theme and a smaller launcher icon.")
-                    Text("• Added scrcpy screen mirroring and a SHA-256 checker.")
-                    Text("• Reduced duplicate device checks and grouped binary detection into one scan.")
+                    Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                    Text("• Renamed the app to Toolkit. Updated the Aurora theme and reduced the adaptive launcher icon artwork.")
+                    Text("• Added a Battery tab and customizable battery widgets for Toolkit Home and the Android launcher.")
+                    Text("• Device shows the SoC, GPU, RAM, storage, CPU cores and supported ABIs for the selected phone.")
+                    Text("• Added an Apps tab with a launcher and shared filters and tags for removal risk and system apps.")
+                    Text("• Added scrcpy mirroring and a SHA-256 file checker.")
+                    Text("• Software Update uses signed .atk files from GitHub or a local file. Newer releases open Android’s installer after validation. Older files require confirmation.")
+                    Text("• Removed the Google Drive update source. Grouped binary detection and reduced repeated ADB scans.")
+                    Text("• This prompt shows only the current update. Settings keeps the full changelog.")
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("v1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Windows Metro and Android Holo themes, plus 12 built-in wallpapers.")
-                    Text("• Working Toolkit font picker and Bold toggle, with a shortcut to system font settings.")
-                    Text("• Material You hides Roundness and Card opacity. The launcher icon supports themed colors.")
-                    Text("• Fullscreen pixel and touch tests. Exit returns to the menu, and touch marks stay until cleared or exited.")
-                    Text("• Fullscreen Debloat & App Manager with system/user tags and removal-level filters.")
-                    Text("• Fixed GitHub update detection and Water Ejector playback and vibration.")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("v1.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Added Font & Typography tab with custom font scale slider and installed font family switching")
-                    Text("• Automatic WRITE_SECURE_SETTINGS permission grant via root/Shizuku so font commands always work")
-                    Text("• Added 'Open' button to Debloat & App Manager to launch any installed app instantly")
-                    Text("• Increased spacing gaps across pages for a spacious and modern UI")
-                    Text("• Added setting in Settings to switch between single-line tab bar and classic scrolling tab bar")
-                    Text("• Fixed Water Ejector crash issue with robust audio track state and buffer checks")
-                    Text("• Set Icons tab bar style and Stable update channel as defaults")
-                    Text("• Upgraded software update checker with bulletproof release JSON parsing and semantic version comparison")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("v1.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("Release!!!")
-                    Text("• Automated background APK downloading for software updates")
-                    Text("• Direct installer prompt integration using FileProvider")
-                    Text("• Material You (Dynamic) theme set as default")
-                    Text("• Back button navigation fix (prevents exiting app when deep in tabs)")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("b1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Updater tab")
-                    Text("• Customizable update channels (Beta / Stable) & download sources")
-                    Text("• App Debloat & Package Manager with batch uninstallation")
-                    Text("• Coroutine & shell performance optimizations")
-                    Text("• Speaker Water Ejector using 165Hz sound wave generator & haptics")
-                    Text("• Adjustable frequency slider & haptic vibration assist")
-                    Text("• Distinct tab icon 💧")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("b1.1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Add this screen after every update :3")
-                    Text("• Dynamic Material You theme fixes")
-                    Text("• Tab Bar styling & position improvements")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("b1.1.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Dual-SIM IMEI detection & Luhn validation")
-                    Text("• Live Google FRP Lock & OEM Unlock status check")
-                    Text("• Dedicated IMEI tab with 🪪 icon & Android Easter Egg shortcut")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("b1.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Shizuku & Root command execution engine")
-                    Text("• Samsung odin4 firmware flashing (BL, AP, CP, CSC, USERDATA)")
-                    Text("• Split APK installer & local package installation")
-                    Text("• Terminal with command history & target device selection")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("b1.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Make the app")
+                if (fullHistory) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("v1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Windows Metro and Android Holo themes, plus 12 built-in wallpapers.")
+                        Text("• Working Toolkit font picker and Bold toggle, with a shortcut to system font settings.")
+                        Text("• Material You hides Roundness and Card opacity. The launcher icon supports themed colors.")
+                        Text("• Fullscreen pixel and touch tests. Exit returns to the menu, and touch marks stay until cleared or exited.")
+                        Text("• Fullscreen Debloat & App Manager with system/user tags and removal-level filters.")
+                        Text("• Fixed GitHub update detection and Water Ejector playback and vibration.")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("v1.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Added Font & Typography tab with custom font scale slider and installed font family switching")
+                        Text("• Automatic WRITE_SECURE_SETTINGS permission grant via root/Shizuku so font commands always work")
+                        Text("• Added 'Open' button to Debloat & App Manager to launch any installed app instantly")
+                        Text("• Increased spacing gaps across pages for a spacious and modern UI")
+                        Text("• Added setting in Settings to switch between single-line tab bar and classic scrolling tab bar")
+                        Text("• Fixed Water Ejector crash issue with robust audio track state and buffer checks")
+                        Text("• Set Icons tab bar style and Stable update channel as defaults")
+                        Text("• Upgraded software update checker with bulletproof release JSON parsing and semantic version comparison")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("v1.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("Release!!!")
+                        Text("• Automated background APK downloading for software updates")
+                        Text("• Direct installer prompt integration using FileProvider")
+                        Text("• Material You (Dynamic) theme set as default")
+                        Text("• Back button navigation fix (prevents exiting app when deep in tabs)")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("b1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Updater tab")
+                        Text("• Customizable update channels (Beta / Stable) & download sources")
+                        Text("• App Debloat & Package Manager with batch uninstallation")
+                        Text("• Coroutine & shell performance optimizations")
+                        Text("• Speaker Water Ejector using 165Hz sound wave generator & haptics")
+                        Text("• Adjustable frequency slider & haptic vibration assist")
+                        Text("• Distinct tab icon 💧")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("b1.1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Add this screen after every update :3")
+                        Text("• Dynamic Material You theme fixes")
+                        Text("• Tab Bar styling & position improvements")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("b1.1.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Dual-SIM IMEI detection & Luhn validation")
+                        Text("• Live Google FRP Lock & OEM Unlock status check")
+                        Text("• Dedicated IMEI tab with 🪪 icon & Android Easter Egg shortcut")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("b1.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Shizuku & Root command execution engine")
+                        Text("• Samsung odin4 firmware flashing (BL, AP, CP, CSC, USERDATA)")
+                        Text("• Split APK installer & local package installation")
+                        Text("• Terminal with command history & target device selection")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("b1.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Make the app")
+                    }
                 }
             }
         },
@@ -167,20 +180,20 @@ private fun ChangelogDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-fun ToolkitRoot(vm: ToolkitViewModel = viewModel()) {
+fun ToolkitRoot(batteryRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     val view = LocalView.current
     val keepOn = settings.keepAwakeWhileFlashing && vm.flashRunning
 
-    var showWelcome by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(settings.lastVersion, settings.firstRun) {
-        if (settings.firstRun) {
-            showWelcome = true
-            vm.updateLastVersion(CURRENT_APP_VERSION)
-        } else if (settings.lastVersion != CURRENT_APP_VERSION) {
-            vm.openChangelog()
+    LaunchedEffect(batteryRequests) {
+        if (batteryRequests > 0) {
+            page = Page.BATTERY
+            vm.selectTarget(dev.aurora.toolkit.core.Target.Local)
         }
+    }
+    LaunchedEffect(settings.lastVersion, settings.firstRun) {
+        if (!settings.firstRun && settings.lastVersion != CURRENT_APP_VERSION) vm.openChangelog()
     }
 
     DisposableEffect(keepOn) {
@@ -204,19 +217,16 @@ fun ToolkitRoot(vm: ToolkitViewModel = viewModel()) {
                 }
             } else {
                 if (vm.showChangelogDialog) {
-                    ChangelogDialog(onDismiss = { vm.dismissChangelog(CURRENT_APP_VERSION) })
+                    ChangelogDialog(fullHistory = vm.showFullChangelog, onDismiss = { vm.dismissChangelog(CURRENT_APP_VERSION) })
                 }
-                if (showWelcome) {
+                if (settings.firstRun) {
                     AlertDialog(
-                        onDismissRequest = {
-                            showWelcome = false
-                            vm.dismissFirstRun()
-                        },
+                        onDismissRequest = vm::dismissFirstRun,
                         containerColor = MaterialTheme.colorScheme.surface,
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
                         textContentColor = MaterialTheme.colorScheme.onSurface,
                         shape = shape(),
-                        title = { Text("Welcome to Aurora Toolkit!") },
+                        title = { Text("Welcome to Toolkit!") },
                         text = {
                             Text(
                                 "To use most features (such as flashing Samsung firmware, running adb/shell commands, and installing APKs), please:\n\n" +
@@ -225,10 +235,7 @@ fun ToolkitRoot(vm: ToolkitViewModel = viewModel()) {
                             )
                         },
                         confirmButton = {
-                            SiteButton("Got it", {
-                                showWelcome = false
-                                vm.dismissFirstRun()
-                            })
+                            SiteButton("Got it", vm::dismissFirstRun)
                         }
                     )
                 }
@@ -243,6 +250,8 @@ fun ToolkitRoot(vm: ToolkitViewModel = viewModel()) {
                         when (current) {
                             Page.HOME -> HomePage(vm) { page = it }
                             Page.DEVICE -> DevicePage(vm)
+                            Page.BATTERY -> BatteryPage(vm)
+                            Page.APPS -> AppsPage(vm)
                             Page.IMEI -> ImeiPage(vm)
                             Page.FLASH -> FlashPage(vm)
                             Page.INSTALL -> InstallPage(vm)
@@ -271,6 +280,8 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
     val palette = LocalPalette.current
     val navShape = shape()
     val holo = LocalThemeName.current == ThemeName.HOLO
+    val primaryPages = listOf(Page.HOME, Page.DEVICE, Page.BATTERY, Page.APPS, Page.SETTINGS)
+    var toolsOpen by rememberSaveable { mutableStateOf(false) }
     Box(
         Modifier.fillMaxWidth().padding(horizontal = if (layout == NavLayout.SINGLE_LINE) 4.dp else 12.dp, vertical = 8.dp).then(modifier),
         contentAlignment = Alignment.Center
@@ -287,7 +298,7 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                 horizontalArrangement = Arrangement.spacedBy(1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Page.values().filter { it != Page.SOFTWARE_UPDATE }.forEach { page ->
+                primaryPages.forEach { page ->
                     val selected = page == current
                     val label = if (style == NavStyle.ICONS || page == Page.HOME) page.emoji else page.title
                     Box(
@@ -296,12 +307,13 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                             .clip(shape(0.6f))
                             .background(if (selected) palette.button else Color.Transparent)
                             .clickable { onSelect(page) }
-                            .padding(horizontal = 1.dp, vertical = 6.dp),
+                            .semantics { contentDescription = page.title }
+                            .padding(vertical = 13.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                             maxLines = 1,
                             color = if (holo && selected) palette.link else Color.White
                         )
@@ -310,9 +322,24 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                         }
                     }
                 }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        "More", style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.clip(shape(0.6f))
+                            .background(if (current !in primaryPages) palette.button else Color.Transparent)
+                            .clickable { toolsOpen = true }.padding(horizontal = 8.dp, vertical = 13.dp)
+                    )
+                    DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
+                        Page.entries.filter { it !in primaryPages && it != Page.SOFTWARE_UPDATE }.forEach { page ->
+                            DropdownMenuItem(text = { Text(page.title) }, onClick = {
+                                toolsOpen = false
+                                onSelect(page)
+                            })
+                        }
+                    }
+                }
             }
         } else {
-            // Classic (Scrolling) style
             Row(
                 Modifier
                     .widthIn(max = 560.dp)

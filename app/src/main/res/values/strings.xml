@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Aurora Toolkit</string>
+    <string name="app_name">Toolkit</string>
+    <string name="widget_name">Toolkit Battery</string>
+    <string name="widget_description">See the battery readings you select in Toolkit.</string>
 </resources>

@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,9 +45,32 @@ import dev.aurora.toolkit.data.RemovalRisk
 
 private enum class AppType(val label: String) { ALL("All apps"), USER("User"), SYSTEM("System") }
 
+@Composable
+fun AppsPage(vm: ToolkitViewModel) {
+    var launcher by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    PageColumn("Apps", "Open apps or review their removal tags") {
+        TargetCard(vm)
+        GlassCard(title = "App Launcher") {
+            Muted("Find and open launchable apps on the selected phone.")
+            SiteButton("Open launcher", {
+                vm.loadInstalledApps()
+                launcher = true
+            })
+        }
+        GlassCard(title = "Debloat & App Manager") {
+            Muted("Search installed packages and filter by removal risk or app type.")
+            SiteButton("Manage apps", {
+                vm.loadInstalledApps()
+                launcher = false
+            })
+        }
+        launcher?.let { DebloatDialog(vm, launcherOnly = it, onDismiss = { launcher = null }) }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DebloatDialog(vm: ToolkitViewModel, onDismiss: () -> Unit) {
+fun DebloatDialog(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val target = vm.target
@@ -59,7 +83,7 @@ fun DebloatDialog(vm: ToolkitViewModel, onDismiss: () -> Unit) {
     LaunchedEffect(apps) {
         selected.retainAll(apps.mapTo(mutableSetOf()) { it.packageName })
     }
-    val filtered = remember(apps, search, type, riskFilter) {
+    val filtered = remember(apps, search, type, riskFilter, launcherOnly) {
         apps.filter { app ->
             val matchesText = app.label.contains(search, ignoreCase = true) ||
                 app.packageName.contains(search, ignoreCase = true)
@@ -68,7 +92,7 @@ fun DebloatDialog(vm: ToolkitViewModel, onDismiss: () -> Unit) {
                 AppType.SYSTEM -> app.isSystem
                 AppType.USER -> !app.isSystem
             }
-            matchesText && matchesType && (riskFilter == null || app.removalRisk == riskFilter)
+            matchesText && matchesType && (!launcherOnly || app.launchable) && (riskFilter == null || app.removalRisk == riskFilter)
         }
     }
 
@@ -83,7 +107,7 @@ fun DebloatDialog(vm: ToolkitViewModel, onDismiss: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Debloat & App Manager", style = MaterialTheme.typography.titleLarge)
+                    Text(if (launcherOnly) "App Launcher" else "Debloat & App Manager", style = MaterialTheme.typography.titleLarge)
                     Text(target.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
                 }
                 SiteButton("Close", onDismiss)
@@ -114,7 +138,7 @@ fun DebloatDialog(vm: ToolkitViewModel, onDismiss: () -> Unit) {
                 }
             } else {
                 Text(
-                    "${filtered.size} apps · ${selected.size} selected",
+                    if (launcherOnly) "${filtered.size} apps" else "${filtered.size} apps · ${selected.size} selected",
                     style = MaterialTheme.typography.labelMedium,
                     color = Base.muted
                 )
@@ -140,8 +164,8 @@ fun DebloatDialog(vm: ToolkitViewModel, onDismiss: () -> Unit) {
                                         StatusBadge(app.removalRisk.label, tone)
                                     }
                                 }
-                                SiteButton("Open", { vm.openApp(app.packageName, context) })
-                                Checkbox(
+                                if (app.launchable) SiteButton("Open", { vm.openApp(app.packageName, context) })
+                                if (!launcherOnly) Checkbox(
                                     checked = app.packageName in selected,
                                     onCheckedChange = { checked ->
                                         if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
@@ -156,7 +180,7 @@ fun DebloatDialog(vm: ToolkitViewModel, onDismiss: () -> Unit) {
             }
 
             if (vm.debloatLog.isNotEmpty()) LogView(vm.debloatLog, settings.terminalFontSize, maxHeight = 82.dp)
-            SiteButton(
+            if (!launcherOnly) SiteButton(
                 text = if (vm.debloatRunning) "Uninstalling…" else "Uninstall selected (${selected.size})",
                 onClick = { vm.uninstallApps(selected.toList()) },
                 enabled = selected.isNotEmpty() && !vm.debloatRunning && !vm.loadingApps,

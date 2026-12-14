@@ -3,6 +3,7 @@ package dev.aurora.toolkit.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,19 +25,29 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit) {
         if (uri != null) vm.updateWithFile(context, uri)
     }
 
-    PageColumn("Software update", "Aurora Toolkit $CURRENT_APP_VERSION") {
+    vm.downgradeRequest?.let { update ->
+        AlertDialog(
+            onDismissRequest = vm::dismissDowngrade,
+            title = { Text("Downgrade to ${update.incoming}?") },
+            text = { Text("Installed version is ${update.installed}. Older builds may have trouble reading newer settings. Android may block this downgrade.") },
+            confirmButton = { SiteButton("Continue downgrade", { vm.continueUpdate(context, allowOlder = true) }, danger = true) },
+            dismissButton = { SiteButton("Cancel", vm::dismissDowngrade) }
+        )
+    }
+
+    PageColumn("Software update", "Toolkit $CURRENT_APP_VERSION") {
         SiteButton("Back to Settings", onBack)
         GlassCard(title = "GitHub Releases") {
             ChoiceRow("Update channel", UpdateChannel.entries, settings.updateChannel, { it.label }) {
                 vm.set(Keys.UPDATE_CHANNEL, it.name)
             }
-            SiteButton("Check for updates", vm::checkForUpdates, enabled = !busy)
-            if (vm.updateDownloadUrl != null) {
-                SiteButton("Download & Install Update", { vm.downloadAndInstallUpdate(context) }, enabled = !busy)
+            SiteButton("Check for updates", { vm.checkForUpdates(context) }, enabled = !busy)
+            if (vm.updateDownloadUrl != null && !vm.updatePending && !busy) {
+                SiteButton("Retry download", { vm.downloadAndInstallUpdate(context) })
             }
         }
         GlassCard(title = "Install from a file") {
-            Muted("Choose a newer signed Aurora Toolkit .atk or APK file.")
+            Muted("Choose a signed Toolkit .atk or APK. The app checks the version before opening Android’s installer.")
             SiteButton("Update with File", { pickUpdate.launch(arrayOf("*/*")) }, enabled = !busy)
         }
         if (busy || vm.updatePending || vm.updateResultNote != null) {

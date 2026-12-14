@@ -1,4 +1,4 @@
-# aurorasToolkit
+# Toolkit
 
 Android app built with Kotlin and Jetpack Compose that uses Shizuku or root to manage phones.
 
@@ -6,8 +6,10 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Pages
 
-- **Home**: Shizuku and root status with request buttons, connected phones, links to every tool
-- **Device**: requests root, looks for Magisk/KernelSU/APatch managers, reads Knox warranty bit and device info
+- **Home**: customizable battery widgets, Shizuku and root status, connected phones, and links to every tool
+- **Device**: SoC, GPU, CPU cores and ABIs, RAM, storage, Android build, root and Knox
+- **Battery**: charge, condition, temperature, voltage, and capacity and cycles when reported
+- **Apps**: launcher and fullscreen App Manager with app type and removal risk tags
 - **Flash**: odin4 with BL/AP/CP/CSC/USERDATA slots, Download mode phone scan, reboot/validate/erase options
 - **Install**: one or many APKs, split sets, downgrade and grant-all options, on this phone or a connected one
 - **Power**: reboot, recovery, bootloader, Download mode, fastbootd, EDL, soft reboot, shutdown
@@ -33,9 +35,13 @@ Removal levels in App Manager come from Universal Android Debloater Next Generat
 
 For phone-to-phone mirroring, import Android ARM64 adb under Settings → Binaries. Authorize the target phone over ADB, select it, and open Screen mirror. The bundled scrcpy server provides an H.264 video preview with three quality settings.
 
-Software update checks GitHub Releases or accepts a file via **Update with File**. An `.atk` file is the complete signed APK with an alternate extension. It must have a higher Android version code, the same application ID, and the same signing certificate as the installed Aurora build. Keep the same release signing key for future online and file updates.
+Software Update checks for `.atk` assets in [GitHub Releases](https://github.com/jpedrothejo/auroras-toolkit/releases) and opens Android’s installer after downloading and verifying a newer build. **Update with File** also accepts a local signed `.atk` or APK. An `.atk` is the complete signed APK with an alternate extension. It must match the installed app’s package ID and signing certificate. Toolkit prompts before handing an older build to Android, which can block a downgrade.
 
-Aurora uses the Android application ID `dev.aurora.toolkit`. It can be installed alongside the previous Toolkit app.
+Toolkit v2 uses the Android application ID `dev.aurora.toolkit`. It can be installed alongside v1.2.
+
+## Battery widgets
+
+Use **Customize** under **My widgets** on Toolkit Home to select readings. The same selection applies to **Toolkit Battery** widgets added from your Android launcher. Tap a launcher widget to open Battery. Android schedules periodic refreshes for launcher widgets.
 
 ## Binaries
 

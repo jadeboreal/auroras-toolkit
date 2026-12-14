@@ -178,7 +178,7 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
             )
             SiteButton(
                 text = "What's New?",
-                onClick = vm::openChangelog,
+                onClick = { vm.openChangelog(fullHistory = true) },
                 modifier = Modifier.fillMaxWidth()
             )
         }

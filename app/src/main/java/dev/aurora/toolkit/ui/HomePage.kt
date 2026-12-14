@@ -75,7 +75,11 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
         }
     }
 
-    PageColumn("Aurora Toolkit", "Root, flash and manage Android phones") {
+    PageColumn("Toolkit", "Android device tools by Aurora") {
+        DashboardWidgets {
+            vm.selectTarget(dev.aurora.toolkit.core.Target.Local)
+            navigate(Page.BATTERY)
+        }
         GlassCard(title = "Access") {
             Row(
                 Modifier.fillMaxWidth(),
