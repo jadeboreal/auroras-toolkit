@@ -16,7 +16,7 @@ enum class WidgetMetric(val label: String) {
 
     fun display(battery: BatterySnapshot): String = when (this) {
         CHARGE -> battery.percent?.let { "$it%" }
-        HEALTH -> battery.healthPercent?.let { "$it% estimated" } ?: battery.condition
+        HEALTH -> battery.healthPercent?.let { "$it% estimated" } ?: battery.condition?.lowercase()
         TEMPERATURE -> battery.temperature?.let { "$it °C" }
         CYCLES -> battery.cycles?.toString()
     } ?: "Not reported"
@@ -65,7 +65,7 @@ class ToolkitWidget : AppWidgetProvider() {
             val battery = DeviceTelemetry.battery(context)
             val metrics = WidgetMetric.selection(context)
             val view = RemoteViews(context.packageName, R.layout.toolkit_widget)
-            view.setTextViewText(R.id.toolkit_widget_values, metrics.joinToString("\n") { "${it.label}  ${it.display(battery)}" })
+            view.setTextViewText(R.id.toolkit_widget_values, metrics.joinToString("\n") { "${it.label.lowercase()}  ${it.display(battery)}" })
             val open = Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.OPEN_BATTERY, true)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

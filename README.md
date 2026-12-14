@@ -1,8 +1,10 @@
-# Toolkit v2.1
+# Toolkit
 
 Android app built with Kotlin and Jetpack Compose that uses Shizuku or root to manage phones.
 
 See the [changelog](CHANGELOG.md) for release notes.
+
+The Automatic theme follows the website’s Halloween and Christmas calendar and uses Aurora between holidays. Choose a fixed theme in **Settings → Appearance**.
 
 ## Pages
 

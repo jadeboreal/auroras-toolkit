@@ -44,7 +44,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +76,7 @@ fun PageColumn(title: String, subtitle: String? = null, content: @Composable Col
     val theme = LocalThemeName.current
     val metro = theme == ThemeName.METRO
     val holo = theme == ThemeName.HOLO
-    val aurora = theme == ThemeName.AURORA
+    val aurora = theme in setOf(ThemeName.AURORA, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -131,7 +130,7 @@ fun GlassCard(
         Modifier
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), cardShape)
-    } else if (themeName == ThemeName.AURORA) {
+    } else if (themeName in setOf(ThemeName.AURORA, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS)) {
         Modifier.background(palette.primary.copy(alpha = opacity))
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.38f), cardShape)
     } else if (themeName == ThemeName.METRO || themeName == ThemeName.HOLO) {
@@ -227,12 +226,13 @@ fun StatusBadge(text: String, tone: Tone) {
 }
 
 @Composable
-fun InfoRow(label: String, value: String) {
+fun InfoRow(label: String, value: String, preserveCase: Boolean = false) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(label, color = Base.muted, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.width(12.dp))
         Text(
             value,
+            preserveCase = preserveCase,
             textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f)
@@ -359,6 +359,7 @@ fun LogView(lines: List<String>, fontSize: Int, maxHeight: Dp = 320.dp) {
             items(lines.size) { index ->
                 Text(
                     text = lines[index],
+                    preserveCase = true,
                     fontFamily = FontFamily.Monospace,
                     fontSize = fontSize.sp,
                     lineHeight = (fontSize + 4).sp

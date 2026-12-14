@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +52,10 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 label = { it.label },
                 onSelect = { vm.set(Keys.THEME, it.name) }
             )
+            if (settings.theme == ThemeName.AUTOMATIC) {
+                InfoRow("Active theme", LocalThemeName.current.label)
+                if (settings.showDescriptions) Muted("Halloween in October through November 1, Christmas from December 1 to 26, and Aurora the rest of the year.")
+            }
             if (settings.theme !in setOf(ThemeName.MATERIAL_EXPRESSIVE, ThemeName.METRO, ThemeName.HOLO)) {
                 SliderSetting(
                     title = "Roundness",

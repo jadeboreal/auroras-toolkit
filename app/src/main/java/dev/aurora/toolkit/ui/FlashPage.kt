@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +65,8 @@ fun FlashPage(vm: ToolkitViewModel) {
                 ) {
                     Text(slot.label, fontWeight = FontWeight.Bold, modifier = Modifier.width(92.dp))
                     Text(
-                        text = file?.name ?: "Not selected",
+                        text = file?.name ?: "not selected",
+                        preserveCase = true,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -98,7 +98,7 @@ fun FlashPage(vm: ToolkitViewModel) {
                         FilterChip(
                             selected = vm.odinDevice == path,
                             onClick = { vm.odinDevice = path },
-                            label = { Text(path) },
+                            label = { Text(path, preserveCase = true) },
                             shape = shape(),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = palette.button,

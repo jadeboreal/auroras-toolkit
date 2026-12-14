@@ -1,5 +1,9 @@
 package dev.aurora.toolkit.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Typeface
 import android.os.Build
 import androidx.compose.foundation.background
@@ -15,6 +19,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -27,10 +35,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import coil.compose.AsyncImage
 import dev.aurora.toolkit.data.AppFont
 import dev.aurora.toolkit.data.AppSettings
 import dev.aurora.toolkit.data.ThemeName
+import dev.aurora.toolkit.data.DEFAULT_ROUNDNESS
+import java.time.LocalDate
 
 data class Palette(
     val primary: Color,
@@ -51,8 +64,14 @@ object Base {
 }
 
 fun paletteFor(theme: ThemeName): Palette = when (theme) {
-    ThemeName.AURORA -> Palette(
+    ThemeName.AUTOMATIC, ThemeName.AURORA -> Palette(
         Color(0xFF172234), Color(0xFF27354C), Color(0xFF244A45), Color(0xFFA6F5DE), Color(0xFFC4B5FD)
+    )
+    ThemeName.HALLOWEEN -> Palette(
+        Color(0xFF302137), Color(0xFF433052), Color(0xFF633E31), Color(0xFFFFC18B), Color(0xFF9858C2)
+    )
+    ThemeName.CHRISTMAS -> Palette(
+        Color(0xFF18332C), Color(0xFF28493E), Color(0xFF2C5543), Color(0xFFA7E4C2), Color(0xFFCA6874)
     )
     ThemeName.BLUE -> Palette(
         Color(0x335D94C2), Color(0x33569CD6), Color(0x804A8AC7), Color(0xFF8EC5FF), Color(0x4D5D94C2)
@@ -75,7 +94,7 @@ fun paletteFor(theme: ThemeName): Palette = when (theme) {
 }
 
 val LocalPalette = staticCompositionLocalOf { paletteFor(ThemeName.AURORA) }
-val LocalRoundness = staticCompositionLocalOf { 12.dp }
+val LocalRoundness = staticCompositionLocalOf { DEFAULT_ROUNDNESS.dp }
 val LocalCardOpacity = staticCompositionLocalOf { 0.78f }
 val LocalInterfaceMotion = staticCompositionLocalOf { true }
 val LocalThemeName = staticCompositionLocalOf { ThemeName.AURORA }
@@ -84,10 +103,33 @@ val LocalThemeName = staticCompositionLocalOf { ThemeName.AURORA }
 fun shape(scale: Float = 1f): RoundedCornerShape = RoundedCornerShape(LocalRoundness.current * scale)
 
 @Composable
+private fun seasonalDate(): LocalDate {
+    val context = LocalContext.current
+    var date by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { date = LocalDate.now() }
+    DisposableEffect(context) {
+        val changes = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                date = LocalDate.now()
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, changes, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return date
+}
+
+@Composable
 fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val staticPalette = remember(settings.theme) { paletteFor(settings.theme) }
-    val radius = when (settings.theme) {
+    val theme = if (settings.theme == ThemeName.AUTOMATIC) settings.theme.resolve(seasonalDate()) else settings.theme
+    val staticPalette = remember(theme) { paletteFor(theme) }
+    val radius = when (theme) {
         ThemeName.MATERIAL_EXPRESSIVE -> 28.dp
         ThemeName.METRO, ThemeName.HOLO -> 0.dp
         else -> settings.roundness.dp
@@ -101,12 +143,12 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         AppFont.SERIF -> FontFamily.Serif
         AppFont.MONOSPACE -> FontFamily.Monospace
     }
-    val typography = remember(family, settings.boldText, settings.theme) {
+    val typography = remember(family, settings.boldText, theme) {
         fun styled(style: TextStyle, metroHeading: Boolean = false) = style.copy(
             fontFamily = family ?: style.fontFamily,
             fontWeight = when {
                 settings.boldText -> FontWeight.Bold
-                metroHeading && settings.theme == ThemeName.METRO -> FontWeight.Light
+                metroHeading && theme == ThemeName.METRO -> FontWeight.Light
                 else -> style.fontWeight
             }
         )
@@ -130,8 +172,8 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         )
     }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val colors = remember(context, configuration, settings.theme) {
-        when (settings.theme) {
+    val colors = remember(context, configuration, theme) {
+        when (theme) {
             ThemeName.AURORA -> darkColorScheme(
                 primary = staticPalette.link,
                 onPrimary = Color(0xFF0D2A23),
@@ -177,13 +219,18 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
                 primary = staticPalette.link,
                 onPrimary = Color.Black,
                 secondary = staticPalette.link,
-                background = when (settings.theme) {
+                background = when (theme) {
                     ThemeName.METRO -> Color(0xFF101115)
                     ThemeName.HOLO -> Color(0xFF0B0F11)
+                    ThemeName.HALLOWEEN -> Color(0xFF16101A)
+                    ThemeName.CHRISTMAS -> Color(0xFF0D201A)
                     else -> Color(0xFF0F1218)
                 },
                 onBackground = Base.text,
-                surface = Color(0xFF141820),
+                surface = when (theme) {
+                    ThemeName.HALLOWEEN, ThemeName.CHRISTMAS -> staticPalette.primary
+                    else -> Color(0xFF141820)
+                },
                 onSurface = Base.text,
                 surfaceVariant = Color(0xFF222736),
                 onSurfaceVariant = Base.muted,
@@ -191,7 +238,7 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
             )
         }
     }
-    val palette = remember(colors, staticPalette, settings.theme) { if (settings.theme == ThemeName.MATERIAL_EXPRESSIVE) {
+    val palette = remember(colors, staticPalette, theme) { if (theme == ThemeName.MATERIAL_EXPRESSIVE) {
         Palette(
             primary = colors.primaryContainer.copy(alpha = 0.45f),
             hover = colors.primary.copy(alpha = 0.5f),
@@ -214,7 +261,7 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         LocalRoundness provides radius,
         LocalCardOpacity provides settings.cardOpacity,
         LocalContentColor provides Base.text,
-        LocalThemeName provides settings.theme,
+        LocalThemeName provides theme,
         LocalInterfaceMotion provides settings.animations
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
@@ -224,16 +271,24 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
 @Composable
 fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Unit) {
     val selectedWallpaper = remember(settings.wallpaperUri) { wallpaperModel(settings.wallpaperUri) }
-    val defaultWallpaper = when (settings.theme) {
+    val theme = LocalThemeName.current
+    val defaultWallpaper = when (theme) {
         ThemeName.AURORA, ThemeName.BLUE, ThemeName.NAVY, ThemeName.NORD -> true
         else -> false
     }
     val wallpaper = selectedWallpaper ?: dev.aurora.toolkit.R.drawable.background.takeIf { defaultWallpaper }
     val background = MaterialTheme.colorScheme.background
-    val backdrop = remember(background) {
-        Brush.verticalGradient(listOf(Color(0xFF222842), background, Color(0xFF111C26)))
+    val palette = LocalPalette.current
+    val backdrop = remember(theme, background, palette) {
+        when (theme) {
+            ThemeName.HALLOWEEN, ThemeName.CHRISTMAS ->
+                Brush.verticalGradient(listOf(palette.primary, background, palette.glow.copy(alpha = 0.18f)))
+            ThemeName.AURORA ->
+                Brush.verticalGradient(listOf(Color(0xFF222842), background, Color(0xFF111C26)))
+            else -> null
+        }
     }
-    val modifier = if (settings.theme == ThemeName.AURORA && wallpaper == null) Modifier.background(backdrop)
+    val modifier = if (wallpaper == null && backdrop != null) Modifier.background(background).background(backdrop)
         else Modifier.background(background)
     Box(Modifier.fillMaxSize().then(modifier)) {
         if (wallpaper != null) {

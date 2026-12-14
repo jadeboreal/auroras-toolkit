@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +82,7 @@ fun TerminalPage(vm: ToolkitViewModel) {
             if (vm.terminalHistory.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     vm.terminalHistory.toList().forEach { entry ->
-                        AssistChip(onClick = { input = entry }, label = { Text(entry, maxLines = 1) })
+                        AssistChip(onClick = { input = entry }, label = { Text(entry, maxLines = 1, preserveCase = true) })
                     }
                 }
             }

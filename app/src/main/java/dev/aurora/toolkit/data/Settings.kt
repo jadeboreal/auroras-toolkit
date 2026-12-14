@@ -12,18 +12,32 @@ import androidx.datastore.preferences.preferencesDataStore
 import dev.aurora.toolkit.core.BackendPreference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+import java.time.Month
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("toolkit_settings")
 
 enum class ThemeName(val label: String) {
+    AUTOMATIC("Automatic (seasonal)"),
     AURORA("Aurora"),
+    HALLOWEEN("Halloween"),
+    CHRISTMAS("Christmas"),
     BLUE("Blue"),
     NAVY("Navy"),
     NORD("Nord"),
     METRO("Windows Metro"),
     HOLO("Android Holo"),
-    MATERIAL_EXPRESSIVE("Dynamic (Material You)")
+    MATERIAL_EXPRESSIVE("Dynamic (Material You)");
+
+    fun resolve(date: LocalDate): ThemeName = when {
+        this != AUTOMATIC -> this
+        date.month == Month.OCTOBER || (date.month == Month.NOVEMBER && date.dayOfMonth == 1) -> HALLOWEEN
+        date.month == Month.DECEMBER && date.dayOfMonth <= 26 -> CHRISTMAS
+        else -> AURORA
+    }
 }
+
+const val DEFAULT_ROUNDNESS = 14f
 
 enum class AppFont(val label: String) {
     DEFAULT("System default"),
@@ -55,8 +69,8 @@ enum class UpdateChannel(val label: String) {
 }
 
 data class AppSettings(
-    val theme: ThemeName = ThemeName.AURORA,
-    val roundness: Float = 12f,
+    val theme: ThemeName = ThemeName.AUTOMATIC,
+    val roundness: Float = DEFAULT_ROUNDNESS,
     val cardOpacity: Float = 0.78f,
     val boldText: Boolean = false,
     val appFont: AppFont = AppFont.DEFAULT,

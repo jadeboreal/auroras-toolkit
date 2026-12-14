@@ -22,7 +22,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -142,7 +141,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium)
                                 if (app.label != app.packageName) {
-                                    Text(app.packageName, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    Text(app.packageName, preserveCase = true, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.bodySmall, color = Base.muted)
                                 }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -172,7 +171,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
         }
         if (!launcherOnly && vm.debloatLog.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(vm.debloatLog.last(), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                Text(vm.debloatLog.last(), Modifier.weight(1f), preserveCase = true, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { showLog = true }) { Text("View log") }
             }

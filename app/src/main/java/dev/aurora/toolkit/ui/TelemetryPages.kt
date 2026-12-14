@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,7 +81,7 @@ fun DashboardWidgets(openBattery: () -> Unit) {
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(metric.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
-                            Text(metric.display(snapshot), style = MaterialTheme.typography.titleMedium)
+                            Text(metric.display(snapshot), style = MaterialTheme.typography.titleMedium, preserveCase = true)
                         }
                     }
                 }
@@ -127,19 +126,19 @@ fun BatteryPage(vm: ToolkitViewModel) {
                     LinearProgressIndicator(progress = { progress.value }, modifier = Modifier.fillMaxWidth())
                 }
                 InfoRow("Status", snapshot.charging ?: "Not reported")
-                InfoRow("Temperature", snapshot.temperature?.let { "$it °C" } ?: "Not reported")
-                InfoRow("Voltage", snapshot.millivolts?.let { "$it mV" } ?: "Not reported")
-                InfoRow("Charge remaining", snapshot.chargeMicroAh?.let { "${it / 1000} mAh" } ?: "Not reported")
-                InfoRow("Battery current", snapshot.currentMicroAmps?.let { "${it / 1000} mA" } ?: "Not reported")
-                InfoRow("Average current", snapshot.averageMicroAmps?.let { "${it / 1000} mA" } ?: "Not reported")
+                InfoRow("Temperature", snapshot.temperature?.let { "$it °C" } ?: "not reported", preserveCase = true)
+                InfoRow("Voltage", snapshot.millivolts?.let { "$it mV" } ?: "not reported", preserveCase = true)
+                InfoRow("Charge remaining", snapshot.chargeMicroAh?.let { "${it / 1000} mAh" } ?: "not reported", preserveCase = true)
+                InfoRow("Battery current", snapshot.currentMicroAmps?.let { "${it / 1000} mA" } ?: "not reported", preserveCase = true)
+                InfoRow("Average current", snapshot.averageMicroAmps?.let { "${it / 1000} mA" } ?: "not reported", preserveCase = true)
             }
             GlassCard(title = "Battery health") {
                 InfoRow("Condition", snapshot.condition ?: "Not reported")
                 InfoRow("Estimated capacity retained", snapshot.healthPercent?.let { "$it%" } ?: "Not reported")
                 InfoRow("Charge cycles", snapshot.cycles?.toString() ?: "Not reported")
                 if (snapshot.cycles == null) snapshot.samsungUsage?.let { InfoRow("Samsung usage counter", it.toString()) }
-                InfoRow("Full charge capacity", snapshot.fullMicroAh?.let { "${it / 1000} mAh" } ?: "Not reported")
-                InfoRow("Design capacity", snapshot.designMicroAh?.let { "${it / 1000} mAh" } ?: "Not reported")
+                InfoRow("Full charge capacity", snapshot.fullMicroAh?.let { "${it / 1000} mAh" } ?: "not reported", preserveCase = true)
+                InfoRow("Design capacity", snapshot.designMicroAh?.let { "${it / 1000} mAh" } ?: "not reported", preserveCase = true)
                 InfoRow("Battery chemistry", snapshot.technology ?: "Not reported")
                 snapshot.healthSource?.let { InfoRow("Health reading from", it) }
                 Muted("Readings checked through ${snapshot.diagnostics}.")
@@ -168,7 +167,7 @@ fun HardwareCard(vm: ToolkitViewModel) {
     GlassCard(title = "Hardware · ${target.label}") {
         val snapshot = hardware?.getOrNull()
         if (snapshot != null) {
-            snapshot.rows.forEach { (label, value) -> InfoRow(label, value) }
+            snapshot.rows.forEach { (label, value) -> InfoRow(label, value, preserveCase = value != "Not reported") }
         } else {
             Muted(if (hardware == null) "Reading hardware…" else "Could not read hardware. Check the connection and try again.")
         }

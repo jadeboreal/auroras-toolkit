@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.2
+
+- Added an Automatic theme that follows the same Halloween and Christmas calendar as the website and uses Aurora between holidays. Both holiday palettes can also be selected manually.
+- Changed the default corner radius to 14 dp for adjustable themes. Existing roundness preferences and the Metro, Holo, and Material You shapes still apply.
+- Switched app labels, menus, dialogs, settings, and widget labels to lowercase. File names, terminal output, and technical values retain their original casing.
+
 ## v2.1
 
 - Fixed the clipped **Uninstall selected** action in Debloat & App Manager. App Manager and App Launcher now open as full screens with safe margins, scrollable search and results, and a fixed action footer. The full uninstall log opens from **View log**.

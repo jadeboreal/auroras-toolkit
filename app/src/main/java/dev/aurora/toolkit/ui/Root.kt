@@ -32,7 +32,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -100,14 +99,21 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Fixed the clipped uninstall button and kept it visible while scrolling or searching apps.")
-                    Text("• Restored Single-Line (Fit All) and kept the More menu in a separate Compact layout.")
-                    Text("• Battery checks use Android readings, fuel-gauge files and authorized diagnostics, including Samsung battery health when available.")
-                    Text("• Added battery current, remaining charge, chemistry and source details. Unavailable cycle data no longer appears as zero.")
-                    Text("• Moved Toolkit font family and bold controls to Settings. The Font page controls system size and bold and lists supported system font families.")
-                    Text("• Added transitions to Software Update and other pages, animated tab selection and buttons, and smoothed list and card changes.")
+                    Text("• Added automatic seasonal themes with Halloween, Christmas, and Aurora palettes.")
+                    Text("• Updated adjustable themes to use 14 dp corners by default.")
+                    Text("• Switched interface and widget labels to lowercase.")
                 }
                 if (fullHistory) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Toolkit v2.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Fixed the clipped uninstall button and kept it visible while scrolling or searching apps.")
+                        Text("• Restored Single-Line (Fit All) and kept the More menu in a separate Compact layout.")
+                        Text("• Battery checks use Android readings, fuel-gauge files and authorized diagnostics, including Samsung battery health when available.")
+                        Text("• Added battery current, remaining charge, chemistry and source details. Unavailable cycle data no longer appears as zero.")
+                        Text("• Moved Toolkit font family and bold controls to Settings. The Font page controls system size and bold and lists supported system font families.")
+                        Text("• Added transitions to Software Update and other pages, animated tab selection and buttons, and smoothed list and card changes.")
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Toolkit v2.0.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
