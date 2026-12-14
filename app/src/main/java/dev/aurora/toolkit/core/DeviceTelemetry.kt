@@ -22,29 +22,55 @@ data class BatterySnapshot(
     val millivolts: Int?,
     val charging: String?,
     val fullMicroAh: Long?,
-    val designMicroAh: Long?
+    val designMicroAh: Long?,
+    val chargeMicroAh: Long?,
+    val currentMicroAmps: Long?,
+    val averageMicroAmps: Long?,
+    val technology: String?,
+    val healthSource: String?,
+    val diagnostics: String,
+    val samsungUsage: Long?
 )
 
 data class HardwareSnapshot(val rows: List<Pair<String, String>>)
 
 object DeviceTelemetry {
-    private const val batteryPath = "/sys/class/power_supply/battery"
-    private val batteryFiles = listOf("charge_full", "charge_full_design", "cycle_count", "batt_asoc")
+    private const val supplyPath = "/sys/class/power_supply"
+    private val batterySupplies = listOf("battery", "bms", "fuelgauge", "sec-fuelgauge")
+    private val batteryFiles = listOf(
+        "charge_full", "charge_full_design", "charge_counter", "current_now", "current_avg",
+        "cycle_count", "batt_asoc", "capacity_soh", "soh", "technology"
+    )
     private val hardwareKeys = listOf("ro.soc.manufacturer", "ro.soc.model", "ro.board.platform", "ro.product.cpu.abilist")
 
-    val batteryCommand = "dumpsys battery; " + batteryFiles.joinToString(" ") { key ->
-        "printf '$key: '; cat $batteryPath/$key 2>/dev/null || echo;"
-    }
+    val batteryCommand = "dumpsys -t 3 battery; " + batteryFiles.joinToString(" ") { key ->
+        val paths = batterySupplies.joinToString(" ") { "$supplyPath/$it/$key" }
+        "for node in $paths; do value=\$(cat \"\$node\" 2>/dev/null) || continue; " +
+            "[ -n \"\$value\" ] || continue; printf '$key: %s\\n' \"\$value\"; break; done;"
+    } + " dumpsys -t 3 batterystats | grep -m 3 -Ei 'last learned battery capacity:'; true"
     val hardwareCommand = hardwareKeys.joinToString(" ") { key ->
         "printf '$key: '; getprop $key;"
     } + " printf 'cores: '; nproc; head -n 5 /proc/meminfo; dumpsys SurfaceFlinger | grep -m 1 '^GLES:'; df -k /data"
 
-    fun battery(context: Context): BatterySnapshot {
+    fun battery(context: Context, diagnosticDump: String? = null): BatterySnapshot {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         fun value(key: String): Int? = intent?.getIntExtra(key, Int.MIN_VALUE)?.takeUnless { it == Int.MIN_VALUE }
-        val kernel = batteryFiles.associateWith { key ->
-            runCatching { File(batteryPath, key).bufferedReader().use { it.readLine() } }.getOrNull().orEmpty()
-        }
+        val manager = context.getSystemService(BatteryManager::class.java)
+        fun property(id: Int) = manager?.getLongProperty(id)?.takeUnless { it == Long.MIN_VALUE }
+        val kernel = batteryFiles.mapNotNull { key ->
+            val data = batterySupplies.firstNotNullOfOrNull { supply ->
+                runCatching { File("$supplyPath/$supply", key).bufferedReader().use { it.readLine() } }
+                    .getOrNull()?.trim()?.takeIf(String::isNotBlank)
+            }
+            data?.let { key to it }
+        }.toMap()
+        val dump = diagnosticDump?.let(::fields).orEmpty()
+        val combined = kernel + dump + listOfNotNull(
+            property(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf { it > 0 }?.let { "charge counter" to it.toString() },
+            property(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)?.let { "current_now" to it.toString() },
+            property(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)?.let { "current_avg" to it.toString() },
+            intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY)?.let { "technology" to it }
+        )
         val source = when (value(BatteryManager.EXTRA_PLUGGED)) {
             0 -> null
             BatteryManager.BATTERY_PLUGGED_AC -> "AC"
@@ -56,8 +82,12 @@ object DeviceTelemetry {
         return snapshot(value(BatteryManager.EXTRA_LEVEL), value(BatteryManager.EXTRA_SCALE),
             value(BatteryManager.EXTRA_HEALTH), value(BatteryManager.EXTRA_TEMPERATURE),
             value(BatteryManager.EXTRA_VOLTAGE), value(BatteryManager.EXTRA_STATUS), source,
-            value("android.os.extra.CYCLE_COUNT"), kernel)
+            value(BatteryManager.EXTRA_CYCLE_COUNT), combined,
+            if (dump["level"] != null) "BatteryManager, device diagnostics and readable fuel-gauge files"
+            else "BatteryManager and readable fuel-gauge files")
     }
+
+    fun hasBatteryDiagnostics(output: String) = fields(output)["level"]?.toIntOrNull() != null
 
     fun remoteBattery(output: String): BatterySnapshot {
         val fields = fields(output)
@@ -65,18 +95,38 @@ object DeviceTelemetry {
         val source = listOf("AC", "USB", "Wireless", "Dock").firstOrNull { fields["$it powered"] == "true" }
         return snapshot(number("level"), number("scale"), number("health"), number("temperature"),
             number("voltage"), number("status"), source,
-            number("cycle count") ?: number("cycleCount"), fields)
+            number("cycle count") ?: number("cycleCount") ?: number("mBatteryCycleCount"), fields,
+            "ADB battery diagnostics and readable fuel-gauge files")
     }
 
     private fun snapshot(
         level: Int?, scale: Int?, health: Int?, temp: Int?, voltage: Int?, status: Int?,
-        source: String?, cycles: Int?, fields: Map<String, String>
+        source: String?, cycles: Int?, fields: Map<String, String>, diagnostics: String
     ): BatterySnapshot {
-        val full = fields["charge_full"]?.toLongOrNull()?.takeIf { it > 0 }
-        val design = fields["charge_full_design"]?.toLongOrNull()?.takeIf { it > 0 }
+        fun number(vararg keys: String) = keys.firstNotNullOfOrNull { key ->
+            fields[key]?.substringBefore(' ')?.toLongOrNull()
+        }
+        fun percent(vararg keys: String) = keys.firstNotNullOfOrNull { key ->
+            fields[key]?.trimEnd('%')?.toIntOrNull()?.takeIf { it in 1..100 }
+        }
+        val full = number("charge_full")?.takeIf { it > 0 }
+            ?: number("Last learned battery capacity")?.takeIf { it in 1..100_000 }?.times(1000)
+        val design = number("charge_full_design")?.takeIf { it > 0 }
+        val samsung = percent("mSavedBatteryAsoc")
+        val gauge = percent("batt_asoc", "capacity_soh", "soh")
         val estimated = if (full != null && design != null) {
             (100.0 * full / design).roundToInt().takeIf { it in 1..115 }?.coerceAtMost(100)
         } else null
+        val kernelCycles = listOfNotNull(number("cycle_count"))
+            .firstOrNull { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+        val reportedCycles = kernelCycles ?: cycles?.takeIf { it > 0 }
+        val retention = samsung ?: gauge ?: estimated
+        val healthSource = when {
+            samsung != null -> "Samsung battery diagnostics"
+            gauge != null -> "Fuel gauge"
+            estimated != null -> "Full charge ÷ design capacity"
+            else -> null
+        }
         return BatterySnapshot(
             if (level != null && scale != null && scale > 0 && level in 0..scale)
                 (100.0 * level / scale).roundToInt() else null,
@@ -89,8 +139,7 @@ object DeviceTelemetry {
                 BatteryManager.BATTERY_HEALTH_COLD -> "Too cold"
                 else -> null
             },
-            fields["batt_asoc"]?.toIntOrNull()?.takeIf { it in 1..100 } ?: estimated,
-            (cycles ?: fields["cycle_count"]?.toIntOrNull())?.takeIf { it >= 0 },
+            retention, reportedCycles,
             temp?.takeIf { it in -500..1200 }?.div(10f), voltage?.takeIf { it > 0 },
             when (status) {
                 BatteryManager.BATTERY_STATUS_CHARGING -> listOfNotNull("Charging", source).joinToString(" · ")
@@ -98,7 +147,12 @@ object DeviceTelemetry {
                 BatteryManager.BATTERY_STATUS_DISCHARGING -> "Discharging"
                 BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
                 else -> source
-            }, full, design
+            }, full, design,
+            number("charge counter", "charge_counter")?.takeIf { it > 0 },
+            number("current_now")?.takeIf { it in -30_000_000..30_000_000 },
+            number("current_avg")?.takeIf { it in -30_000_000..30_000_000 },
+            fields["technology"]?.takeIf(String::isNotBlank), healthSource, diagnostics,
+            number("mSavedBatteryUsage")?.takeIf { it > 0 }
         )
     }
 

@@ -1,6 +1,11 @@
 package dev.aurora.toolkit.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -119,6 +125,7 @@ fun GlassCard(
     val cardShape = shape()
     val themeName = LocalThemeName.current
     val isMaterialTheme = themeName == ThemeName.MATERIAL_EXPRESSIVE
+    val resize = if (LocalInterfaceMotion.current) Modifier.animateContentSize(tween(220)) else Modifier
 
     val backgroundModifier = if (isMaterialTheme) {
         Modifier
@@ -141,6 +148,7 @@ fun GlassCard(
             .fillMaxWidth()
             .clip(cardShape)
             .then(backgroundModifier)
+            .then(resize)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -172,10 +180,15 @@ fun SiteButton(
     danger: Boolean = false
 ) {
     val container = if (danger) Base.danger else LocalPalette.current.button
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val motion = LocalInterfaceMotion.current
+    val scale by animateFloatAsState(if (pressed && motion) 0.97f else 1f, tween(if (motion) 130 else 0), label = "button press")
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
         enabled = enabled,
+        interactionSource = interactions,
         shape = shape(),
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
@@ -298,6 +311,7 @@ fun <T> ChoiceRow(
     options: List<T>,
     selected: T,
     label: (T) -> String,
+    enabled: Boolean = true,
     onSelect: (T) -> Unit
 ) {
     val palette = LocalPalette.current
@@ -307,6 +321,7 @@ fun <T> ChoiceRow(
             options.forEach { option ->
                 FilterChip(
                     selected = option == selected,
+                    enabled = enabled,
                     onClick = { onSelect(option) },
                     label = { Text(label(option)) },
                     shape = shape(),

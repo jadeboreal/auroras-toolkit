@@ -17,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 
 @Composable
-fun DevicePage(vm: ToolkitViewModel) {
+fun DevicePage(vm: ToolkitViewModel, openManager: () -> Unit) {
     LaunchedEffect(Unit) {
         if (vm.rootReport == null && !vm.checking) vm.runChecks()
         vm.loadImei()
@@ -122,20 +122,7 @@ fun DevicePage(vm: ToolkitViewModel) {
             )
         }
 
-        var showDebloat by remember { mutableStateOf(false) }
-
-        if (showDebloat) {
-            DebloatDialog(vm = vm, onDismiss = { showDebloat = false })
-        }
-
-        SiteButton(
-            text = "Debloat & App Manager",
-            onClick = {
-                vm.loadInstalledApps()
-                showDebloat = true
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
+        SiteButton("Debloat & App Manager", openManager, Modifier.fillMaxWidth())
 
         SiteButton(
             text = "Open Android Easter Egg",

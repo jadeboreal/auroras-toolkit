@@ -12,11 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,8 +37,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.data.RemovalRisk
@@ -46,33 +44,26 @@ import dev.aurora.toolkit.data.RemovalRisk
 private enum class AppType(val label: String) { ALL("All apps"), USER("User"), SYSTEM("System") }
 
 @Composable
-fun AppsPage(vm: ToolkitViewModel) {
-    var launcher by rememberSaveable { mutableStateOf<Boolean?>(null) }
+fun AppsPage(vm: ToolkitViewModel, open: (Page) -> Unit) {
     PageColumn("Apps", "Open apps or review their removal tags") {
         TargetCard(vm)
         GlassCard(title = "App Launcher") {
             Muted("Find and open launchable apps on the selected phone.")
-            SiteButton("Open launcher", {
-                vm.loadInstalledApps()
-                launcher = true
-            })
+            SiteButton("Open launcher", { open(Page.APP_LAUNCHER) })
         }
         GlassCard(title = "Debloat & App Manager") {
             Muted("Search installed packages and filter by removal risk or app type.")
-            SiteButton("Manage apps", {
-                vm.loadInstalledApps()
-                launcher = false
-            })
+            SiteButton("Manage apps", { open(Page.APP_MANAGER) })
         }
-        launcher?.let { DebloatDialog(vm, launcherOnly = it, onDismiss = { launcher = null }) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DebloatDialog(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: () -> Unit) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
+fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var showLog by remember { mutableStateOf(false) }
     val target = vm.target
     var search by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(AppType.ALL) }
@@ -96,97 +87,111 @@ fun DebloatDialog(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .imePadding().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-                .safeDrawingPadding().imePadding().padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (launcherOnly) "App Launcher" else "Debloat & App Manager", style = MaterialTheme.typography.titleLarge)
-                    Text(target.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
-                }
-                SiteButton("Close", onDismiss)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (launcherOnly) "App Launcher" else "Debloat & App Manager", style = MaterialTheme.typography.titleLarge)
+                Text(target.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
             }
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Search apps") },
-                singleLine = true,
-                shape = shape()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AppType.entries.forEach { option ->
-                    FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option.label) }, shape = shape())
-                }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = riskFilter == null, onClick = { riskFilter = null }, label = { Text("All removal levels") }, shape = shape())
-                RemovalRisk.entries.forEach { level ->
-                    FilterChip(selected = riskFilter == level, onClick = { riskFilter = level }, label = { Text(level.label) }, shape = shape())
-                }
-            }
+            SiteButton("Close", onDismiss)
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Search apps") },
+                        singleLine = true,
+                        shape = shape()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AppType.entries.forEach { option ->
+                            FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option.label) }, shape = shape())
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = riskFilter == null, onClick = { riskFilter = null }, label = { Text("All removal levels") }, shape = shape())
+                        RemovalRisk.entries.forEach { level ->
+                            FilterChip(selected = riskFilter == level, onClick = { riskFilter = level }, label = { Text(level.label) }, shape = shape())
+                        }
+                    }
 
+                }
+            }
             if (vm.loadingApps) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                item {
+                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
             } else {
-                Text(
-                    if (launcherOnly) "${filtered.size} apps" else "${filtered.size} apps · ${selected.size} selected",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Base.muted
-                )
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (filtered.isEmpty()) item { Muted("No apps match these filters.") }
-                    items(filtered, key = { it.packageName }) { app ->
-                        GlassCard {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(app.label, style = MaterialTheme.typography.titleMedium)
-                                    if (app.label != app.packageName) {
-                                        Text(app.packageName, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall, color = Base.muted)
-                                    }
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        StatusBadge(if (app.isSystem) "System app" else "User app", Tone.NEUTRAL)
-                                        val tone = when (app.removalRisk) {
-                                            RemovalRisk.RECOMMENDED -> Tone.GOOD
-                                            RemovalRisk.ADVANCED, RemovalRisk.EXPERT -> Tone.WARN
-                                            RemovalRisk.UNSAFE -> Tone.BAD
-                                            RemovalRisk.UNLISTED -> Tone.NEUTRAL
-                                        }
-                                        StatusBadge(app.removalRisk.label, tone)
-                                    }
+                item {
+                    Text(if (launcherOnly) "${filtered.size} apps" else "${filtered.size} apps · ${selected.size} selected",
+                        style = MaterialTheme.typography.labelMedium, color = Base.muted)
+                }
+                if (filtered.isEmpty()) item { Muted("No apps match these filters.") }
+                items(filtered, key = { it.packageName }) { app ->
+                    GlassCard(modifier = if (LocalInterfaceMotion.current) Modifier.animateItem() else Modifier) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(app.label, style = MaterialTheme.typography.titleMedium)
+                                if (app.label != app.packageName) {
+                                    Text(app.packageName, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall, color = Base.muted)
                                 }
-                                if (app.launchable) SiteButton("Open", { vm.openApp(app.packageName, context) })
-                                if (!launcherOnly) Checkbox(
-                                    checked = app.packageName in selected,
-                                    onCheckedChange = { checked ->
-                                        if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
-                                    },
-                                    enabled = !vm.debloatRunning,
-                                    modifier = Modifier.semantics { contentDescription = "Select ${app.label}" }
-                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    StatusBadge(if (app.isSystem) "System app" else "User app", Tone.NEUTRAL)
+                                    val tone = when (app.removalRisk) {
+                                        RemovalRisk.RECOMMENDED -> Tone.GOOD
+                                        RemovalRisk.ADVANCED, RemovalRisk.EXPERT -> Tone.WARN
+                                        RemovalRisk.UNSAFE -> Tone.BAD
+                                        RemovalRisk.UNLISTED -> Tone.NEUTRAL
+                                    }
+                                    StatusBadge(app.removalRisk.label, tone)
+                                }
                             }
+                            if (app.launchable) SiteButton("Open", { vm.openApp(app.packageName, context) })
+                            if (!launcherOnly) Checkbox(
+                                checked = app.packageName in selected,
+                                onCheckedChange = { checked ->
+                                    if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
+                                },
+                                enabled = !vm.debloatRunning,
+                                modifier = Modifier.semantics { contentDescription = "Select ${app.label}" }
+                            )
                         }
                     }
                 }
             }
-
-            if (vm.debloatLog.isNotEmpty()) LogView(vm.debloatLog, settings.terminalFontSize, maxHeight = 82.dp)
-            if (!launcherOnly) SiteButton(
-                text = if (vm.debloatRunning) "Uninstalling…" else "Uninstall selected (${selected.size})",
-                onClick = { vm.uninstallApps(selected.toList()) },
-                enabled = selected.isNotEmpty() && !vm.debloatRunning && !vm.loadingApps,
-                danger = true,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
+        if (!launcherOnly && vm.debloatLog.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(vm.debloatLog.last(), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { showLog = true }) { Text("View log") }
+            }
+        }
+
+        if (!launcherOnly) SiteButton(
+            text = if (vm.debloatRunning) "Uninstalling…" else "Uninstall selected (${selected.size})",
+            onClick = { vm.uninstallApps(selected.toList()) },
+            enabled = selected.isNotEmpty() && !vm.debloatRunning && !vm.loadingApps,
+            danger = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    if (showLog) {
+        AlertDialog(
+            onDismissRequest = { showLog = false },
+            title = { Text("App Manager log") },
+            text = { LogView(vm.debloatLog, settings.terminalFontSize, maxHeight = 240.dp) },
+            confirmButton = { SiteButton("Close", { showLog = false }) }
+        )
     }
 }

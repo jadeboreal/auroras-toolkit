@@ -40,7 +40,8 @@ enum class NavStyle(val label: String) {
 
 enum class NavLayout(val label: String) {
     SINGLE_LINE("Single-Line (Fit All)"),
-    CLASSIC("Classic (Scrolling)")
+    CLASSIC("Classic (Scrolling)"),
+    COMPACT("Compact (More menu)")
 }
 
 enum class NavPosition(val label: String) {

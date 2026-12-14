@@ -1,5 +1,7 @@
 package dev.aurora.toolkit.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.WidgetMetric
 import dev.aurora.toolkit.core.BatterySnapshot
@@ -92,8 +96,9 @@ fun DashboardWidgets(openBattery: () -> Unit) {
 fun BatteryPage(vm: ToolkitViewModel) {
     var refresh by remember { mutableIntStateOf(0) }
     val target = vm.target
+    val backend by vm.activeBackend.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
-    val battery by produceState<Result<BatterySnapshot>?>(null, target, refresh) {
+    val battery by produceState<Result<BatterySnapshot>?>(null, target, refresh, backend) {
         value = null
         try {
             value = Result.success(vm.readBattery(target))
@@ -113,19 +118,34 @@ fun BatteryPage(vm: ToolkitViewModel) {
             GlassCard(title = "Charge") {
                 snapshot.percent?.let { percent ->
                     Text("$percent%", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-                    LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    val motion = LocalInterfaceMotion.current
+                    val progress = remember { Animatable(if (motion) 0f else percent / 100f) }
+                    LaunchedEffect(percent, motion) {
+                        if (motion) progress.animateTo(percent / 100f, tween(450))
+                        else progress.snapTo(percent / 100f)
+                    }
+                    LinearProgressIndicator(progress = { progress.value }, modifier = Modifier.fillMaxWidth())
                 }
                 InfoRow("Status", snapshot.charging ?: "Not reported")
                 InfoRow("Temperature", snapshot.temperature?.let { "$it °C" } ?: "Not reported")
                 InfoRow("Voltage", snapshot.millivolts?.let { "$it mV" } ?: "Not reported")
+                InfoRow("Charge remaining", snapshot.chargeMicroAh?.let { "${it / 1000} mAh" } ?: "Not reported")
+                InfoRow("Battery current", snapshot.currentMicroAmps?.let { "${it / 1000} mA" } ?: "Not reported")
+                InfoRow("Average current", snapshot.averageMicroAmps?.let { "${it / 1000} mA" } ?: "Not reported")
             }
             GlassCard(title = "Battery health") {
                 InfoRow("Condition", snapshot.condition ?: "Not reported")
                 InfoRow("Estimated capacity retained", snapshot.healthPercent?.let { "$it%" } ?: "Not reported")
                 InfoRow("Charge cycles", snapshot.cycles?.toString() ?: "Not reported")
+                if (snapshot.cycles == null) snapshot.samsungUsage?.let { InfoRow("Samsung usage counter", it.toString()) }
                 InfoRow("Full charge capacity", snapshot.fullMicroAh?.let { "${it / 1000} mAh" } ?: "Not reported")
                 InfoRow("Design capacity", snapshot.designMicroAh?.let { "${it / 1000} mAh" } ?: "Not reported")
-                Muted("Capacity and cycle count depend on what the phone exposes. Charge shows the current fill level.")
+                InfoRow("Battery chemistry", snapshot.technology ?: "Not reported")
+                snapshot.healthSource?.let { InfoRow("Health reading from", it) }
+                Muted("Readings checked through ${snapshot.diagnostics}.")
+                if (target.isLocal && backend == null && (snapshot.healthPercent == null || snapshot.cycles == null)) {
+                    Muted("Grant Shizuku or root on Home to check additional battery diagnostics, then refresh.")
+                }
             }
         }
     }

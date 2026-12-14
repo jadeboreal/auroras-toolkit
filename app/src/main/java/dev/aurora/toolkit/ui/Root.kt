@@ -1,7 +1,14 @@
 package dev.aurora.toolkit.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,15 +18,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import dev.aurora.toolkit.data.NavLayout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,12 +70,16 @@ enum class Page(val title: String, val emoji: String, val description: String, v
     POWER("Power", "🔌", "Reboot, recovery, Download mode, bootloader and shutdown", true),
     MIRROR("Mirror", "▣", "Watch a connected phone with scrcpy", true),
     VERIFY("Verify file", "✓", "Calculate and compare a SHA-256 checksum", true),
-    FONT("Font", "🔤", "Change system font scale and typography via Shizuku", true),
+    FONT("Font", "🔤", "Change system font family, size, and weight", true),
     SCREENTEST("Screen Test", "📱", "Test screen touch response, stuck pixels and burn-in", true),
     WATEREJECT("Water Eject", "💧", "Eject water from speakers using 165Hz sound waves & haptics", true),
     TERMINAL("Terminal", "💻", "Run shell and adb commands", true),
     SETTINGS("Settings", "⚙️", "Customize the app", false),
-    SOFTWARE_UPDATE("Software Update", "📲", "Software update in One UI 9 style", false)
+    SOFTWARE_UPDATE("Software Update", "📲", "Check for or install Toolkit updates", false),
+    APP_MANAGER("Debloat & App Manager", "▦", "Manage installed apps", false),
+    APP_LAUNCHER("App Launcher", "▦", "Find and launch apps", false);
+
+    val inTabs get() = this != SOFTWARE_UPDATE && this != APP_MANAGER && this != APP_LAUNCHER
 }
 
 const val CURRENT_APP_VERSION = BuildConfig.VERSION_NAME
@@ -91,16 +100,26 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Renamed the app to Toolkit. Updated the Aurora theme and reduced the adaptive launcher icon artwork.")
-                    Text("• Added a Battery tab and customizable battery widgets for Toolkit Home and the Android launcher.")
-                    Text("• Device shows the SoC, GPU, RAM, storage, CPU cores and supported ABIs for the selected phone.")
-                    Text("• Added an Apps tab with a launcher and shared filters and tags for removal risk and system apps.")
-                    Text("• Added scrcpy mirroring and a SHA-256 file checker.")
-                    Text("• Software Update uses signed .atk files from GitHub or a local file. Newer releases open Android’s installer after validation. Older files require confirmation.")
-                    Text("• Removed the Google Drive update source. Grouped binary detection and reduced repeated ADB scans.")
-                    Text("• This prompt shows only the current update. Settings keeps the full changelog.")
+                    Text("• Fixed the clipped uninstall button and kept it visible while scrolling or searching apps.")
+                    Text("• Restored Single-Line (Fit All) and kept the More menu in a separate Compact layout.")
+                    Text("• Battery checks use Android readings, fuel-gauge files and authorized diagnostics, including Samsung battery health when available.")
+                    Text("• Added battery current, remaining charge, chemistry and source details. Unavailable cycle data no longer appears as zero.")
+                    Text("• Moved Toolkit font family and bold controls to Settings. The Font page controls system size and bold and lists supported system font families.")
+                    Text("• Added transitions to Software Update and other pages, animated tab selection and buttons, and smoothed list and card changes.")
                 }
                 if (fullHistory) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Toolkit v2.0.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Renamed the app to Toolkit. Updated the Aurora theme and reduced the adaptive launcher icon artwork.")
+                        Text("• Added a Battery tab and customizable battery widgets for Toolkit Home and the Android launcher.")
+                        Text("• Device shows the SoC, GPU, RAM, storage, CPU cores and supported ABIs for the selected phone.")
+                        Text("• Added an Apps tab with a launcher and shared filters and tags for removal risk and system apps.")
+                        Text("• Added scrcpy mirroring and a SHA-256 file checker.")
+                        Text("• Software Update uses signed .atk files from GitHub or a local file. Newer releases open Android’s installer after validation. Older files require confirmation.")
+                        Text("• Removed the Google Drive update source. Grouped binary detection and reduced repeated ADB scans.")
+                        Text("• This prompt shows only the current update. Settings keeps the full changelog.")
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("v1.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
@@ -183,6 +202,12 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
 fun ToolkitRoot(batteryRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var appsBack by rememberSaveable { mutableStateOf(Page.APPS) }
+    fun openApps(from: Page, destination: Page) {
+        appsBack = from
+        vm.loadInstalledApps()
+        page = destination
+    }
     val view = LocalView.current
     val keepOn = settings.keepAwakeWhileFlashing && vm.flashRunning
 
@@ -202,73 +227,80 @@ fun ToolkitRoot(batteryRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
     }
 
     BackHandler(enabled = page != Page.HOME) {
-        if (page == Page.SOFTWARE_UPDATE) {
-            page = Page.SETTINGS
-        } else {
-            page = Page.HOME
+        page = when (page) {
+            Page.SOFTWARE_UPDATE -> Page.SETTINGS
+            Page.APP_MANAGER, Page.APP_LAUNCHER -> appsBack
+            else -> Page.HOME
         }
     }
 
     ToolkitTheme(settings) {
         AppBackground(settings) {
-            if (page == Page.SOFTWARE_UPDATE) {
-                Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                    SoftwareUpdatePage(vm) { page = Page.SETTINGS }
-                }
-            } else {
-                if (vm.showChangelogDialog) {
-                    ChangelogDialog(fullHistory = vm.showFullChangelog, onDismiss = { vm.dismissChangelog(CURRENT_APP_VERSION) })
-                }
-                if (settings.firstRun) {
-                    AlertDialog(
-                        onDismissRequest = vm::dismissFirstRun,
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        textContentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = shape(),
-                        title = { Text("Welcome to Toolkit!") },
-                        text = {
-                            Text(
-                                "To use most features (such as flashing Samsung firmware, running adb/shell commands, and installing APKs), please:\n\n" +
-                                "1. Import arm64 binaries for odin4, adb, and fastboot in Settings under Binaries.\n" +
-                                "2. Have Root or Shizuku access granted."
-                            )
-                        },
-                        confirmButton = {
-                            SiteButton("Got it", vm::dismissFirstRun)
-                        }
-                    )
-                }
-                Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    if (settings.navPosition == NavPosition.TOP) TopNav(page, settings.navStyle, settings.navLayout) { page = it }
-                    Crossfade(
-                        targetState = page,
-                        animationSpec = if (settings.animations) tween(220) else snap(),
-                        label = "page",
-                        modifier = Modifier.weight(1f)
-                    ) { current ->
-                        when (current) {
-                            Page.HOME -> HomePage(vm) { page = it }
-                            Page.DEVICE -> DevicePage(vm)
-                            Page.BATTERY -> BatteryPage(vm)
-                            Page.APPS -> AppsPage(vm)
-                            Page.IMEI -> ImeiPage(vm)
-                            Page.FLASH -> FlashPage(vm)
-                            Page.INSTALL -> InstallPage(vm)
-                            Page.POWER -> PowerPage(vm)
-                            Page.MIRROR -> MirrorPage(vm)
-                            Page.VERIFY -> VerifyFilePage()
-                            Page.FONT -> FontPage(vm)
-                            Page.SCREENTEST -> ScreenTestPage()
-                            Page.WATEREJECT -> WaterEjectPage(vm)
-                            Page.TERMINAL -> TerminalPage(vm)
-                            Page.SETTINGS -> SettingsPage(vm) { page = it }
-                            Page.SOFTWARE_UPDATE -> SoftwareUpdatePage(vm) { page = Page.SETTINGS }
-                        }
+            if (vm.showChangelogDialog) {
+                ChangelogDialog(fullHistory = vm.showFullChangelog, onDismiss = { vm.dismissChangelog(CURRENT_APP_VERSION) })
+            }
+            if (settings.firstRun) {
+                AlertDialog(
+                    onDismissRequest = vm::dismissFirstRun,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    textContentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = shape(),
+                    title = { Text("Welcome to Toolkit!") },
+                    text = {
+                        Text(
+                            "To use most features (such as flashing Samsung firmware, running adb/shell commands, and installing APKs), please:\n\n" +
+                            "1. Import arm64 binaries for odin4, adb, and fastboot in Settings under Binaries.\n" +
+                            "2. Have Root or Shizuku access granted."
+                        )
+                    },
+                    confirmButton = {
+                        SiteButton("Got it", vm::dismissFirstRun)
                     }
-                    if (settings.navPosition == NavPosition.BOTTOM) {
-                        TopNav(page, settings.navStyle, settings.navLayout, modifier = Modifier.navigationBarsPadding().padding(bottom = 6.dp)) { page = it }
+                )
+            }
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val duration = if (settings.animations) 260 else 0
+                if (settings.navPosition == NavPosition.TOP) {
+                    AnimatedVisibility(
+                        visible = page.inTabs, enter = fadeIn(tween(duration)), exit = fadeOut(tween(duration))
+                    ) { TopNav(page, settings.navStyle, settings.navLayout) { page = it } }
+                }
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = {
+                        val sign = if (targetState.inTabs && !initialState.inTabs) -1 else 1
+                        (fadeIn(tween(duration)) + slideInVertically(tween(duration)) { sign * it / 32 })
+                            .togetherWith(fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { -sign * it / 48 })
+                    },
+                    label = "page",
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) { current ->
+                    when (current) {
+                        Page.HOME -> HomePage(vm) { page = it }
+                        Page.DEVICE -> DevicePage(vm) { openApps(Page.DEVICE, Page.APP_MANAGER) }
+                        Page.BATTERY -> BatteryPage(vm)
+                        Page.APPS -> AppsPage(vm) { openApps(Page.APPS, it) }
+                        Page.IMEI -> ImeiPage(vm)
+                        Page.FLASH -> FlashPage(vm)
+                        Page.INSTALL -> InstallPage(vm)
+                        Page.POWER -> PowerPage(vm)
+                        Page.MIRROR -> MirrorPage(vm)
+                        Page.VERIFY -> VerifyFilePage()
+                        Page.FONT -> FontPage(vm)
+                        Page.SCREENTEST -> ScreenTestPage()
+                        Page.WATEREJECT -> WaterEjectPage(vm)
+                        Page.TERMINAL -> TerminalPage(vm)
+                        Page.SETTINGS -> SettingsPage(vm) { page = it }
+                        Page.SOFTWARE_UPDATE -> SoftwareUpdatePage(vm) { page = Page.SETTINGS }
+                        Page.APP_MANAGER, Page.APP_LAUNCHER ->
+                            DebloatPage(vm, launcherOnly = current == Page.APP_LAUNCHER) { page = appsBack }
                     }
+                }
+                if (settings.navPosition == NavPosition.BOTTOM) {
+                    AnimatedVisibility(
+                        visible = page.inTabs, enter = fadeIn(tween(duration)), exit = fadeOut(tween(duration))
+                    ) { TopNav(page, settings.navStyle, settings.navLayout, modifier = Modifier.padding(bottom = 6.dp)) { page = it } }
                 }
             }
         }
@@ -283,10 +315,10 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
     val primaryPages = listOf(Page.HOME, Page.DEVICE, Page.BATTERY, Page.APPS, Page.SETTINGS)
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = if (layout == NavLayout.SINGLE_LINE) 4.dp else 12.dp, vertical = 8.dp).then(modifier),
+        Modifier.fillMaxWidth().padding(horizontal = if (layout == NavLayout.CLASSIC) 12.dp else 4.dp, vertical = 8.dp).then(modifier),
         contentAlignment = Alignment.Center
     ) {
-        if (layout == NavLayout.SINGLE_LINE) {
+        if (layout != NavLayout.CLASSIC) {
             Row(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
@@ -298,23 +330,30 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                 horizontalArrangement = Arrangement.spacedBy(1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                primaryPages.forEach { page ->
+                val compact = layout == NavLayout.COMPACT
+                val tabs = if (compact) primaryPages else Page.entries.filter { it.inTabs }
+                tabs.forEach { page ->
                     val selected = page == current
+                    val selectionColor by animateColorAsState(
+                        if (selected) palette.button else Color.Transparent,
+                        if (LocalInterfaceMotion.current) tween(180) else snap(), label = "tab selection"
+                    )
                     val label = if (style == NavStyle.ICONS || page == Page.HOME) page.emoji else page.title
                     Box(
                         Modifier
                             .weight(1f)
                             .clip(shape(0.6f))
-                            .background(if (selected) palette.button else Color.Transparent)
+                            .background(selectionColor)
                             .clickable { onSelect(page) }
                             .semantics { contentDescription = page.title }
-                            .padding(vertical = 13.dp),
+                            .padding(vertical = if (compact) 13.dp else 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 12.sp else 10.sp),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             color = if (holo && selected) palette.link else Color.White
                         )
                         if (holo && selected) {
@@ -322,7 +361,7 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                         }
                     }
                 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (compact) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(
                         "More", style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.clip(shape(0.6f))
@@ -330,7 +369,7 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                             .clickable { toolsOpen = true }.padding(horizontal = 8.dp, vertical = 13.dp)
                     )
                     DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                        Page.entries.filter { it !in primaryPages && it != Page.SOFTWARE_UPDATE }.forEach { page ->
+                        Page.entries.filter { it !in primaryPages && it.inTabs }.forEach { page ->
                             DropdownMenuItem(text = { Text(page.title) }, onClick = {
                                 toolsOpen = false
                                 onSelect(page)
@@ -351,13 +390,17 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Page.values().filter { it != Page.SOFTWARE_UPDATE }.forEach { page ->
+                Page.entries.filter { it.inTabs }.forEach { page ->
                     val selected = page == current
+                    val selectionColor by animateColorAsState(
+                        if (selected) palette.button else Color.Transparent,
+                        if (LocalInterfaceMotion.current) tween(180) else snap(), label = "tab selection"
+                    )
                     val label = if (style == NavStyle.ICONS || page == Page.HOME) page.emoji else page.title
                     Box(
                         Modifier
                             .clip(shape(0.7f))
-                            .background(if (selected) palette.button else Color.Transparent)
+                            .background(selectionColor)
                             .clickable { onSelect(page) }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center

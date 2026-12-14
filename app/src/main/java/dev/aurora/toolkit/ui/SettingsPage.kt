@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.core.BackendPreference
 import dev.aurora.toolkit.core.Tool
 import dev.aurora.toolkit.data.Keys
+import dev.aurora.toolkit.data.AppFont
 import dev.aurora.toolkit.data.NavStyle
 import dev.aurora.toolkit.data.NavPosition
 import dev.aurora.toolkit.data.NavLayout
@@ -86,8 +88,7 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 label = { it.label },
                 onSelect = { vm.set(Keys.NAV_LAYOUT, it.name) }
             )
-            SwitchSetting("Bold text", settings.boldText, { vm.set(Keys.BOLD_TEXT, it) })
-            SwitchSetting("Page animations", settings.animations, { vm.set(Keys.ANIMATIONS, it) })
+            SwitchSetting("Interface animations", settings.animations, { vm.set(Keys.ANIMATIONS, it) })
             SwitchSetting(
                 title = "Show descriptions",
                 description = "Hints under tools and actions",
@@ -100,6 +101,12 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 checked = settings.hideImei,
                 onChange = { vm.set(Keys.HIDE_IMEI, it) }
             )
+        }
+
+        GlassCard(title = "Toolkit font") {
+            ChoiceRow("Font family", AppFont.entries, settings.appFont, { it.label }) { vm.set(Keys.APP_FONT, it.name) }
+            SwitchSetting("Bold Toolkit text", settings.boldText, { vm.set(Keys.BOLD_TEXT, it) })
+            Text("The quick brown fox jumps over the lazy dog.", style = MaterialTheme.typography.bodyLarge)
         }
 
         WallpaperSettings(vm, settings)
@@ -171,13 +178,14 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
         }
 
         GlassCard(title = "About & Updates") {
+            InfoRow("Toolkit version", CURRENT_APP_VERSION)
             SiteButton(
                 text = "Software update",
                 onClick = { onNavigate(Page.SOFTWARE_UPDATE) },
                 modifier = Modifier.fillMaxWidth()
             )
             SiteButton(
-                text = "What's New?",
+                text = "Changelog",
                 onClick = { vm.openChangelog(fullHistory = true) },
                 modifier = Modifier.fillMaxWidth()
             )

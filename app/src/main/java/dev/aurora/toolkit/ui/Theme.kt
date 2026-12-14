@@ -77,6 +77,7 @@ fun paletteFor(theme: ThemeName): Palette = when (theme) {
 val LocalPalette = staticCompositionLocalOf { paletteFor(ThemeName.AURORA) }
 val LocalRoundness = staticCompositionLocalOf { 12.dp }
 val LocalCardOpacity = staticCompositionLocalOf { 0.78f }
+val LocalInterfaceMotion = staticCompositionLocalOf { true }
 val LocalThemeName = staticCompositionLocalOf { ThemeName.AURORA }
 
 @Composable
@@ -213,7 +214,8 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         LocalRoundness provides radius,
         LocalCardOpacity provides settings.cardOpacity,
         LocalContentColor provides Base.text,
-        LocalThemeName provides settings.theme
+        LocalThemeName provides settings.theme,
+        LocalInterfaceMotion provides settings.animations
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
     }

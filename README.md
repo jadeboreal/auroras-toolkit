@@ -1,4 +1,4 @@
-# Toolkit
+# Toolkit v2.1
 
 Android app built with Kotlin and Jetpack Compose that uses Shizuku or root to manage phones.
 
@@ -8,13 +8,14 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 - **Home**: customizable battery widgets, Shizuku and root status, connected phones, and links to every tool
 - **Device**: SoC, GPU, CPU cores and ABIs, RAM, storage, Android build, root and Knox
-- **Battery**: charge, condition, temperature, voltage, and capacity and cycles when reported
+- **Battery**: charge, condition, temperature, voltage, electrical readings, and device-reported capacity, health and cycles
 - **Apps**: launcher and fullscreen App Manager with app type and removal risk tags
 - **Flash**: odin4 with BL/AP/CP/CSC/USERDATA slots, Download mode phone scan, reboot/validate/erase options
 - **Install**: one or many APKs, split sets, downgrade and grant-all options, on this phone or a connected one
 - **Power**: reboot, recovery, bootloader, Download mode, fastbootd, EDL, soft reboot, shutdown
 - **Terminal**: phone shell or raw adb, with history, stop and clear
-- **Settings**: theme, roundness, card opacity, bold text, page bar style and top/bottom position, app wallpaper with blur and dimming, access mode, flashing options, terminal font and history, binary import, reset
+- **Font**: system font size and bold with authorized shell access, plus a family picker on devices with Android font overlays. On Galaxy, choose installed families through the phone’s Font size and style screen.
+- **Settings**: Toolkit font family and bold, theme, roundness, card opacity, interface animations, tab layout and position, app wallpaper with blur and dimming, access mode, flashing options, terminal font and history, binary import, reset
 
 ## Build and rebuild with Apktool
 

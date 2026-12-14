@@ -2,6 +2,11 @@ package dev.aurora.toolkit.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,7 +55,13 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit) {
             Muted("Choose a signed Toolkit .atk or APK. The app checks the version before opening Android’s installer.")
             SiteButton("Update with File", { pickUpdate.launch(arrayOf("*/*")) }, enabled = !busy)
         }
-        if (busy || vm.updatePending || vm.updateResultNote != null) {
+        val showStatus = busy || vm.updatePending || vm.updateResultNote != null
+        val motion = LocalInterfaceMotion.current
+        AnimatedVisibility(
+            visible = showStatus,
+            enter = if (motion) fadeIn() else EnterTransition.None,
+            exit = if (motion) fadeOut() else ExitTransition.None
+        ) {
             GlassCard(title = "Update status") {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 vm.updateResultNote?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }

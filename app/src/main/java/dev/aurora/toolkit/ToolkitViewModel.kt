@@ -33,6 +33,8 @@ import dev.aurora.toolkit.core.RootReport
 import dev.aurora.toolkit.core.ScrcpyMirror
 import dev.aurora.toolkit.core.MirrorQuality
 import dev.aurora.toolkit.core.Stager
+import dev.aurora.toolkit.core.SystemFont
+import dev.aurora.toolkit.core.SystemFonts
 import dev.aurora.toolkit.core.Target
 import dev.aurora.toolkit.core.Tool
 import dev.aurora.toolkit.core.Toolbox
@@ -357,42 +359,107 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         private set
     val fontLog = mutableStateListOf<String>()
 
+    var systemBold by mutableStateOf<Boolean?>(null)
+        private set
+    var systemFonts by mutableStateOf<List<SystemFont>>(emptyList())
+        private set
+
     fun openFontSettings(context: Context) {
+        val actions = listOf(SystemFonts.TEXT_READING_SETTINGS, Settings.ACTION_DISPLAY_SETTINGS)
         if (target.isLocal) {
-            runCatching { context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
-                .onFailure { fontLog.push("Could not open display settings: ${it.message}") }
+            val preferred = if (Build.MANUFACTURER.equals("Samsung", true)) actions.reversed() else actions
+            val opened = preferred.any { action ->
+                runCatching { context.startActivity(Intent(action)) }.isSuccess
+            }
+            if (!opened) fontLog.push("Could not open the phone’s font settings.")
         } else {
-            runFontOperation("Opening display settings") { current ->
-                runOnTarget(current, "am start -a android.settings.DISPLAY_SETTINGS")
+            runFontOperation("Opening font settings") { current ->
+                val samsung = runOnTarget(current, "getprop ro.product.manufacturer").equals("Samsung", true)
+                val preferred = if (samsung) actions.reversed() else actions
+                val command = preferred.joinToString(" || ") { "am start -a ${quote(it)}" }
+                runOnTarget(current, command)
             }
         }
     }
 
     fun applyFontScale(scale: String) {
-        val value = scale.toFloatOrNull()?.takeIf { it in 0.5f..3.0f } ?: return
-        runFontOperation("Setting font scale") { current ->
-            runOnTarget(current, "settings put system font_scale ${quote(value.toString())}")
-            refreshFontScale(current)
+        val value = scale.toFloatOrNull()?.takeIf { it in 0.5f..2.0f } ?: return
+        runFontOperation("Setting system font size") { current ->
+            runOnTarget(current, "settings --user current put system font_scale ${quote(value.toString())}")
+            val actual = readFontScale(current)
+            check(kotlin.math.abs(actual - value) < 0.005f) { "The phone kept its previous font size." }
+            if (target == current) fontScale = actual.toString()
+            fontLog.push("System font size is ${actual}×")
         }
     }
 
-    fun getFontScale() = runFontOperation("Reading font scale", ::refreshFontScale)
-
-    private suspend fun refreshFontScale(current: Target) {
-        val actual = runOnTarget(current, "settings get system font_scale")
-        val scale = if (actual == "null") "1.0" else actual
-        check(scale.toFloatOrNull()?.isFinite() == true) { "Unexpected font scale: $actual" }
-        if (target == current) fontScale = scale
-        fontLog.push("Current system font scale: ${scale}x")
+    fun applySystemBold(enabled: Boolean) = runFontOperation("Setting system bold") { current ->
+        val adjustment = if (enabled) SystemFonts.BOLD_WEIGHT else 0
+        runOnTarget(current, "settings --user current put secure ${SystemFonts.BOLD_SETTING} $adjustment")
+        val actual = readSystemBold(current)
+        if (target == current) systemBold = actual
+        check(actual == enabled) { "The phone kept its previous font weight." }
+        fontLog.push(if (enabled) "System bold is on." else "System bold is off.")
     }
 
-    private fun runFontOperation(description: String, operation: suspend (Target) -> Unit) {
+    fun applySystemFont(font: SystemFont) = runFontOperation("Setting system font family") { current ->
+        val available = readSystemFonts(current)
+        val requested = available.firstOrNull { it.packageName == font.packageName }
+            ?: error("This font is no longer available on the selected phone.")
+        if (requested.packageName == null) {
+            available.filter { it.selected }.mapNotNull { it.packageName }.forEach { name ->
+                runOnTarget(current, "cmd overlay disable --user current ${quote(name)}")
+            }
+        } else {
+            runOnTarget(current, "cmd overlay enable-exclusive --category --user current ${quote(requested.packageName)}")
+        }
+        val refreshed = readSystemFonts(current)
+        if (target == current) systemFonts = refreshed
+        check(refreshed.any { it.selected && it.packageName == requested.packageName }) {
+            "The phone did not activate the requested font."
+        }
+        fontLog.push("System font: ${requested.label}")
+    }
+
+    fun refreshSystemFonts() = runFontOperation("Reading system typography", announce = false) { current ->
+        val scale = readFontScale(current)
+        val bold = readSystemBold(current)
+        if (current == target) {
+            fontScale = scale.toString()
+            systemBold = bold
+        }
+        val fonts = if (toolbox.kind() != null) readSystemFonts(current) else emptyList()
+        if (current == target) systemFonts = fonts
+    }
+
+    private suspend fun readFontScale(current: Target): Float {
+        if (current.isLocal && toolbox.kind() == null) {
+            return getApplication<Application>().resources.configuration.fontScale
+        }
+        return runOnTarget(current, "settings --user current get system font_scale").toFloatOrNull() ?: 1f
+    }
+
+    private suspend fun readSystemBold(current: Target): Boolean? {
+        if (current.isLocal && Build.VERSION.SDK_INT < 31) return null
+        if (!current.isLocal && (runOnTarget(current, "getprop ro.build.version.sdk").toIntOrNull() ?: 0) < 31) return null
+        val weight = if (current.isLocal && toolbox.kind() == null) {
+            Settings.Secure.getInt(getApplication<Application>().contentResolver, SystemFonts.BOLD_SETTING, 0)
+        } else {
+            runOnTarget(current, "settings --user current get secure ${SystemFonts.BOLD_SETTING}").toIntOrNull() ?: 0
+        }
+        return weight > 0
+    }
+
+    private suspend fun readSystemFonts(current: Target) =
+        SystemFonts.parseList(runOnTarget(current, SystemFonts.listCommand))
+
+    private fun runFontOperation(description: String, announce: Boolean = true, operation: suspend (Target) -> Unit) {
         if (fontBusy) return
         fontBusy = true
         val current = target
         viewModelScope.launch {
             try {
-                fontLog.push("$description on ${current.label}…")
+                if (announce) fontLog.push("$description on ${current.label}…")
                 operation(current)
             } catch (error: CancellationException) {
                 throw error
@@ -400,13 +467,28 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                 fontLog.push("Error: ${error.message}")
             } finally {
                 fontBusy = false
+                if (current != target) refreshSystemFonts()
             }
         }
     }
 
     suspend fun readBattery(current: Target) = withContext(Dispatchers.IO) {
-        if (current.isLocal) DeviceTelemetry.battery(getApplication<Application>())
-        else DeviceTelemetry.remoteBattery(runOnTarget(current, DeviceTelemetry.batteryCommand))
+        if (current.isLocal) {
+            val dump = if (toolbox.kind() != null) {
+                try {
+                    runOnTarget(current, DeviceTelemetry.batteryCommand)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            DeviceTelemetry.battery(getApplication<Application>(), dump)
+        } else {
+            val output = runOnTarget(current, DeviceTelemetry.batteryCommand)
+            check(DeviceTelemetry.hasBatteryDiagnostics(output)) { "The connected phone did not return battery diagnostics." }
+            DeviceTelemetry.remoteBattery(output)
+        }
     }
 
     suspend fun readHardware(current: Target) = withContext(Dispatchers.IO) {
@@ -675,6 +757,11 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectTarget(value: Target) {
+        if (target != value) {
+            systemBold = null
+            systemFonts = emptyList()
+            fontScale = "1.0"
+        }
         target = value
     }
 

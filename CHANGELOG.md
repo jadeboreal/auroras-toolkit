@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.1
+
+- Fixed the clipped **Uninstall selected** action in Debloat & App Manager. App Manager and App Launcher now open as full screens with safe margins, scrollable search and results, and a fixed action footer. The full uninstall log opens from **View log**.
+- Restored **Single-Line (Fit All)** and added **Compact (More menu)** as a separate layout. **Classic (Scrolling)** is still available.
+- Expanded battery diagnostics for this phone and authorized ADB targets. Toolkit checks Android battery properties, more fuel-gauge files, and Samsung battery diagnostics when available. Battery shows current, average current, remaining charge, chemistry, and the source of the health reading. Missing cycle data is shown as unavailable instead of zero. When Samsung only exposes its usage counter, it appears separately from charge cycles.
+- Moved Toolkit’s font family, bold toggle, and preview to Settings. Reworked the system typography page with font size presets, a custom scale, a system bold toggle, and a picker for phones that expose Android font overlays. Galaxy font families are selected in **Display → Font size and style → Font style**.
+- Added slide and fade transitions to Software Update and the rest of the app, animated tab highlights and button presses, and smoothed changing card heights, app lists, battery progress, and update status. **Interface animations** toggles the added motion.
+- Updated the installed app version to **v2.1** and kept previous release notes in **Settings → Changelog**.
+
 ## v2 (Toolkit v2.0.1)
 
 - Renamed the Android app to Toolkit. Refreshed the Aurora theme with a new palette, a dashboard, and a compact navigation bar. The adaptive launcher icon has smaller artwork and supports Material You.
