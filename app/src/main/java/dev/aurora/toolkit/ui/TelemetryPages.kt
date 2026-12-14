@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -16,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -27,11 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.WidgetMetric
+import dev.aurora.toolkit.WidgetReadings
 import dev.aurora.toolkit.core.BatterySnapshot
 import dev.aurora.toolkit.core.DeviceTelemetry
 import dev.aurora.toolkit.core.HardwareSnapshot
@@ -41,14 +47,20 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DashboardWidgets(openBattery: () -> Unit) {
+fun DashboardWidgets(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     val context = LocalContext.current.applicationContext
     var selected by remember { mutableStateOf(WidgetMetric.selection(context)) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
-    val battery by produceState<BatterySnapshot?>(null, refresh) {
-        value = withContext(Dispatchers.IO) { DeviceTelemetry.battery(context) }
+    val backend by vm.activeBackend.collectAsStateWithLifecycle()
+    val readings by produceState<WidgetReadings?>(null, refresh, selected, backend) {
+        val snapshot = withContext(Dispatchers.IO) { WidgetReadings.read(context, selected) }
+        value = snapshot
+        val system = snapshot.system
+        if (system != null && system.socTemperature == null && WidgetMetric.SOC_TEMPERATURE in selected) {
+            value = snapshot.copy(system = system.copy(socTemperature = vm.readLocalChipTemperature()))
+        }
     }
 
     GlassCard {
@@ -71,7 +83,7 @@ fun DashboardWidgets(openBattery: () -> Unit) {
                 }
             }
         }
-        battery?.let { snapshot ->
+        readings?.let { snapshot ->
             WidgetMetric.entries.filter { it in selected }.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (metric in pair) {
@@ -81,13 +93,17 @@ fun DashboardWidgets(openBattery: () -> Unit) {
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(metric.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
-                            Text(metric.display(snapshot), style = MaterialTheme.typography.titleMedium, preserveCase = true)
+                            Text(metric.display(context, snapshot), style = MaterialTheme.typography.titleMedium, preserveCase = true)
                         }
                     }
                 }
             }
         }
-        SiteButton("Battery details", openBattery)
+        val hardware = selected.any { it.isHardware }
+        SiteButton(if (hardware) "Device details" else "Battery details", {
+            vm.selectTarget(dev.aurora.toolkit.core.Target.Local)
+            navigate(if (hardware) Page.DEVICE else Page.BATTERY)
+        })
     }
 }
 
@@ -151,26 +167,54 @@ fun BatteryPage(vm: ToolkitViewModel) {
 }
 
 @Composable
-fun HardwareCard(vm: ToolkitViewModel) {
+fun HardwareSection(vm: ToolkitViewModel) {
     val target = vm.target
     var refresh by remember { mutableIntStateOf(0) }
-    val hardware by produceState<Result<HardwareSnapshot>?>(null, target, refresh) {
-        value = null
-        try {
-            value = Result.success(vm.readHardware(target))
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            value = Result.failure(error)
+    val backend by vm.activeBackend.collectAsStateWithLifecycle()
+    val hardware by key(target) {
+        produceState<Result<HardwareSnapshot>?>(null, refresh, backend) {
+            try {
+                value = Result.success(vm.readHardware(target))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                value = Result.failure(error)
+            }
         }
     }
+    val snapshot = hardware?.getOrNull()
+    ProcessorCard(snapshot, loading = hardware == null)
+    TargetCard(vm)
     GlassCard(title = "Hardware · ${target.label}") {
-        val snapshot = hardware?.getOrNull()
         if (snapshot != null) {
-            snapshot.rows.forEach { (label, value) -> InfoRow(label, value, preserveCase = value != "Not reported") }
+            snapshot.rows.forEach { (label, value) -> InfoRow(label, value, preserveCase = true) }
         } else {
             Muted(if (hardware == null) "Reading hardware…" else "Could not read hardware. Check the connection and try again.")
         }
         SiteButton("Refresh hardware", { refresh++ }, enabled = hardware != null)
+    }
+}
+
+@Composable
+private fun ProcessorCard(hardware: HardwareSnapshot?, loading: Boolean) {
+    val processor = hardware?.processor
+    val artwork = processor?.artworkUrl
+    var imageFailed by remember(artwork) { mutableStateOf(false) }
+    GlassCard {
+        if (artwork != null && !imageFailed) {
+            Box(Modifier.fillMaxWidth().height(155.dp).clip(shape())
+                .background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+                AsyncImage(
+                    model = artwork,
+                    contentDescription = "Manufacturer image of ${processor.name}",
+                    modifier = Modifier.fillMaxWidth().height(155.dp),
+                    contentScale = ContentScale.Fit,
+                    onError = { imageFailed = true }
+                )
+            }
+        }
+        Text(processor?.name ?: if (loading) "Reading processor…" else "Processor not reported",
+            style = MaterialTheme.typography.headlineSmall, preserveCase = processor != null)
+        if (processor != null && (artwork == null || imageFailed)) Muted("Manufacturer photo unavailable")
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.3-beta.1
+
+- Tablet pages scroll from either side of the centered content. All tab-bar styles use the available tablet width.
+- Toolkit Home and launcher widgets can show SoC temperature, available RAM, and free internal storage. Resize the launcher widget to show more selected metrics.
+- Device shows the identified CPU model in Hardware and adds a processor card with manufacturer artwork for supported chips.
+- SoC readings depend on the phone’s sensors and authorized access. Values that the device does not expose appear as unavailable. Manufacturer images need a network connection when first loaded.
+
 ## v2.2
 
 - Added an Automatic theme that follows the same Halloween and Christmas calendar as the website and uses Aurora between holidays. Both holiday palettes can also be selected manually.

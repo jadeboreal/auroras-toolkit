@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">toolkit</string>
-    <string name="widget_name">toolkit battery</string>
-    <string name="widget_description">see the battery readings you select in toolkit.</string>
+    <string name="widget_name">toolkit readings</string>
+    <string name="widget_description">see the battery and device readings you select in toolkit.</string>
 </resources>

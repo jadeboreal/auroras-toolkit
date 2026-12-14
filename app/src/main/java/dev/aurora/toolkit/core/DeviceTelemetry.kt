@@ -32,7 +32,23 @@ data class BatterySnapshot(
     val samsungUsage: Long?
 )
 
-data class HardwareSnapshot(val rows: List<Pair<String, String>>)
+data class HardwareSnapshot(val processor: ProcessorInfo?, val rows: List<Pair<String, String>>)
+
+data class Capacity(val available: Long?, val total: Long) {
+    fun display(context: Context): String {
+        val size = Formatter.formatFileSize(context, total)
+        val free = available?.let { Formatter.formatFileSize(context, it) }
+        return if (free != null) "$free available · $size total" else "$size total"
+    }
+
+    fun compact(context: Context): String {
+        val size = Formatter.formatShortFileSize(context, total)
+        val free = available?.let { Formatter.formatShortFileSize(context, it) }
+        return if (free != null) "$free / $size free" else "$size total"
+    }
+}
+
+data class SystemReadings(val ram: Capacity?, val storage: Capacity?, val socTemperature: Float?)
 
 object DeviceTelemetry {
     private const val supplyPath = "/sys/class/power_supply"
@@ -50,7 +66,8 @@ object DeviceTelemetry {
     } + " dumpsys -t 3 batterystats | grep -m 3 -Ei 'last learned battery capacity:'; true"
     val hardwareCommand = hardwareKeys.joinToString(" ") { key ->
         "printf '$key: '; getprop $key;"
-    } + " printf 'cores: '; nproc; head -n 5 /proc/meminfo; dumpsys SurfaceFlinger | grep -m 1 '^GLES:'; df -k /data"
+    } + " printf 'cores: '; nproc; head -n 5 /proc/meminfo; dumpsys -t 3 SurfaceFlinger | grep -m 1 '^GLES:'; df -k /data; " +
+        ChipTemperature.command
 
     fun battery(context: Context, diagnosticDump: String? = null): BatterySnapshot {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -156,18 +173,33 @@ object DeviceTelemetry {
         )
     }
 
-    fun hardware(context: Context): HardwareSnapshot {
+    fun systemReadings(context: Context, readTemperature: Boolean = true): SystemReadings {
         val memory = ActivityManager.MemoryInfo()
-        context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-        val storage = StatFs(context.filesDir.absolutePath)
-        val soc = if (Build.VERSION.SDK_INT >= 31) listOf(Build.SOC_MANUFACTURER, Build.SOC_MODEL) else listOf(Build.HARDWARE)
-        return HardwareSnapshot(listOf(
-            "SoC" to soc.filter { it.isNotBlank() && !it.equals("unknown", true) }.joinToString(" ").ifBlank { Build.HARDWARE },
-            "GPU" to (gpuRenderer() ?: "Not reported"),
+        val ram = context.getSystemService(ActivityManager::class.java)?.let {
+            it.getMemoryInfo(memory)
+            capacity(memory.availMem, memory.totalMem)
+        }
+        val storage = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
+        return SystemReadings(ram, storage?.let { capacity(it.availableBytes, it.totalBytes) },
+            if (readTemperature) ChipTemperature.local() else null)
+    }
+
+    fun hardware(context: Context, fallbackTemperature: Float? = null): HardwareSnapshot {
+        val reportedModel = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null
+        val manufacturer = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else null
+        val soc = listOfNotNull(manufacturer, reportedModel)
+            .filter { it.isNotBlank() && !it.equals("unknown", true) }.joinToString(" ").ifBlank { Build.HARDWARE }
+        val processor = ProcessorCatalog.identify(reportedModel, Build.BOARD, Build.HARDWARE)
+        val readings = systemReadings(context, readTemperature = false)
+        return HardwareSnapshot(processor, listOf(
+            "CPU" to (processor?.name ?: "not reported"),
+            "SoC" to soc,
+            "SoC temperature" to temperatureText(fallbackTemperature),
+            "GPU" to (gpuRenderer() ?: "not reported"),
             "Available CPU cores" to Runtime.getRuntime().availableProcessors().toString(),
             "CPU ABIs" to Build.SUPPORTED_ABIS.joinToString(),
-            "RAM" to memoryText(context, memory.availMem, memory.totalMem),
-            "Internal storage" to memoryText(context, storage.availableBytes, storage.totalBytes)
+            "RAM" to (readings.ram?.display(context) ?: "not reported"),
+            "Internal storage" to (readings.storage?.display(context) ?: "not reported")
         ))
     }
 
@@ -177,24 +209,27 @@ object DeviceTelemetry {
         val storage = output.lineSequence().map { it.trim().split(Regex("\\s+")) }
             .firstOrNull { it.size >= 6 && it.last() == "/data" }
         val soc = hardwareKeys.take(2).mapNotNull { values[it]?.takeIf(String::isNotBlank) }.joinToString(" ")
-        return HardwareSnapshot(listOf(
-            "SoC" to soc.ifBlank { values["ro.board.platform"].orEmpty() }.ifBlank { "Not reported" },
-            "GPU" to (values["GLES"]?.split(',')?.getOrNull(1)?.trim() ?: "Not reported"),
-            "Available CPU cores" to values["cores"].orEmpty().ifBlank { "Not reported" },
-            "CPU ABIs" to values["ro.product.cpu.abilist"].orEmpty().ifBlank { "Not reported" },
-            "RAM" to memoryText(context, kb(values["MemAvailable"]), kb(values["MemTotal"])),
-            "Internal storage" to memoryText(context, kb(storage?.get(3)), kb(storage?.get(1)))
+        val processor = ProcessorCatalog.identify(values["ro.soc.model"], values["ro.board.platform"])
+        return HardwareSnapshot(processor, listOf(
+            "CPU" to (processor?.name ?: "not reported"),
+            "SoC" to soc.ifBlank { values["ro.board.platform"].orEmpty() }.ifBlank { "not reported" },
+            "SoC temperature" to temperatureText(ChipTemperature.fromDiagnostics(output)),
+            "GPU" to (values["GLES"]?.split(',')?.getOrNull(1)?.trim() ?: "not reported"),
+            "Available CPU cores" to values["cores"].orEmpty().ifBlank { "not reported" },
+            "CPU ABIs" to values["ro.product.cpu.abilist"].orEmpty().ifBlank { "not reported" },
+            "RAM" to (capacity(kb(values["MemAvailable"]), kb(values["MemTotal"]))?.display(context) ?: "not reported"),
+            "Internal storage" to (capacity(kb(storage?.get(3)), kb(storage?.get(1)))?.display(context) ?: "not reported")
         ))
     }
 
     private fun fields(output: String) = output.lineSequence().map(String::trim)
         .filter { ':' in it }.associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }
 
-    private fun memoryText(context: Context, free: Long?, total: Long?): String {
-        val size = total?.takeIf { it > 0 }?.let { Formatter.formatFileSize(context, it) } ?: return "Not reported"
-        val available = free?.takeIf { it >= 0 }?.let { Formatter.formatFileSize(context, it) }
-        return if (available != null) "$available available · $size total" else "$size total"
-    }
+    private fun capacity(available: Long?, total: Long?): Capacity? =
+        total?.takeIf { it > 0 }?.let { Capacity(available?.takeIf { free -> free in 0..it }, it) }
+
+    fun temperatureText(value: Float?): String =
+        value?.let { String.format(java.util.Locale.getDefault(), "%.1f °C", it) } ?: "not reported"
 
     private fun gpuRenderer(): String? = runCatching {
         val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)

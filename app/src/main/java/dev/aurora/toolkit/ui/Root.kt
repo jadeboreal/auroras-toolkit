@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import dev.aurora.toolkit.data.NavLayout
@@ -99,11 +100,18 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Added automatic seasonal themes with Halloween, Christmas, and Aurora palettes.")
-                    Text("• Updated adjustable themes to use 14 dp corners by default.")
-                    Text("• Switched interface and widget labels to lowercase.")
+                    Text("• Tablet gutters scroll and the tab bar spans the available width.")
+                    Text("• Widgets can show SoC temperature, internal storage, and available RAM.")
+                    Text("• Device shows your processor name and a manufacturer product image when available.")
                 }
                 if (fullHistory) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Toolkit v2.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Added automatic seasonal themes with Halloween, Christmas, and Aurora palettes.")
+                        Text("• Updated adjustable themes to use 14 dp corners by default.")
+                        Text("• Switched interface and widget labels to lowercase.")
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Toolkit v2.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
@@ -205,7 +213,7 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun ToolkitRoot(batteryRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
+fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var appsBack by rememberSaveable { mutableStateOf(Page.APPS) }
@@ -217,6 +225,12 @@ fun ToolkitRoot(batteryRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
     val view = LocalView.current
     val keepOn = settings.keepAwakeWhileFlashing && vm.flashRunning
 
+    LaunchedEffect(deviceRequests) {
+        if (deviceRequests > 0) {
+            page = Page.DEVICE
+            vm.selectTarget(dev.aurora.toolkit.core.Target.Local)
+        }
+    }
     LaunchedEffect(batteryRequests) {
         if (batteryRequests > 0) {
             page = Page.BATTERY
@@ -320,14 +334,15 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
     val holo = LocalThemeName.current == ThemeName.HOLO
     val primaryPages = listOf(Page.HOME, Page.DEVICE, Page.BATTERY, Page.APPS, Page.SETTINGS)
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = if (layout == NavLayout.CLASSIC) 12.dp else 4.dp, vertical = 8.dp).then(modifier),
         contentAlignment = Alignment.Center
     ) {
+        val wide = maxWidth >= 576.dp
         if (layout != NavLayout.CLASSIC) {
             Row(
                 modifier = Modifier
-                    .widthIn(max = 640.dp)
+                    .then(if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp))
                     .clip(navShape)
                     .background(Color.Black.copy(alpha = 0.25f))
                     .background(palette.primary)
@@ -357,7 +372,7 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 12.sp else 10.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact || wide) 12.sp else 10.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = if (holo && selected) palette.link else Color.White
@@ -387,14 +402,15 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
         } else {
             Row(
                 Modifier
-                    .widthIn(max = 560.dp)
+                    .then(if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 560.dp))
                     .clip(navShape)
                     .background(Color.Black.copy(alpha = 0.25f))
                     .background(palette.primary)
                     .border(1.dp, Base.border, navShape)
                     .horizontalScroll(rememberScrollState())
+                    .then(if (wide) Modifier.widthIn(min = maxWidth) else Modifier)
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = if (wide) Arrangement.SpaceEvenly else Arrangement.spacedBy(2.dp)
             ) {
                 Page.entries.filter { it.inTabs }.forEach { page ->
                     val selected = page == current

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.aurora.toolkit.BuildConfig
 import dev.aurora.toolkit.core.BackendPreference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -92,7 +93,7 @@ data class AppSettings(
     val firstRun: Boolean = true,
     val hideImei: Boolean = false,
     val lastVersion: String? = null,
-    val updateChannel: UpdateChannel = UpdateChannel.STABLE
+    val updateChannel: UpdateChannel = if ("-beta." in BuildConfig.VERSION_NAME) UpdateChannel.BETA else UpdateChannel.STABLE
 )
 
 object Keys {

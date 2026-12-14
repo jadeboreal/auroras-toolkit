@@ -77,14 +77,13 @@ fun PageColumn(title: String, subtitle: String? = null, content: @Composable Col
     val metro = theme == ThemeName.METRO
     val holo = theme == ThemeName.HOLO
     val aurora = theme in setOf(ThemeName.AURORA, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .navigationBarsPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         Column(
-            Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .imePadding()
+            Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {

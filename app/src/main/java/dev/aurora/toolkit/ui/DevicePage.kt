@@ -29,8 +29,7 @@ fun DevicePage(vm: ToolkitViewModel, openManager: () -> Unit) {
     val props = vm.deviceProps
 
     PageColumn("Device", "Hardware, Android build, root and Knox") {
-        TargetCard(vm)
-        HardwareCard(vm)
+        HardwareSection(vm)
         GlassCard(title = "This phone") {
             InfoRow("Manufacturer", Build.MANUFACTURER.ifBlank { "Unknown" })
             InfoRow("Brand", Build.BRAND.ifBlank { "Unknown" })

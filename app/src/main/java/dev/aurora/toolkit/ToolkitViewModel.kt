@@ -26,6 +26,7 @@ import dev.aurora.toolkit.core.BackendKind
 import dev.aurora.toolkit.core.Checks
 import dev.aurora.toolkit.ui.isValidImei
 import dev.aurora.toolkit.core.ConnectedDevice
+import dev.aurora.toolkit.core.ChipTemperature
 import dev.aurora.toolkit.core.DeviceTelemetry
 import dev.aurora.toolkit.core.KnoxReport
 import dev.aurora.toolkit.core.PowerAction
@@ -493,8 +494,22 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun readHardware(current: Target) = withContext(Dispatchers.IO) {
         val app = getApplication<Application>()
-        if (current.isLocal) DeviceTelemetry.hardware(app)
+        if (current.isLocal) DeviceTelemetry.hardware(app, readLocalChipTemperature())
         else DeviceTelemetry.remoteHardware(app, runOnTarget(current, DeviceTelemetry.hardwareCommand))
+    }
+
+    suspend fun readLocalChipTemperature(): Float? = withContext(Dispatchers.IO) {
+        ChipTemperature.local() ?: if (toolbox.kind() != null) {
+            try {
+                ChipTemperature.fromDiagnostics(
+                    runOnTarget(Target.Local, ChipTemperature.command)
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        } else null
     }
 
     private suspend fun runOnTarget(current: Target, command: String): String {
