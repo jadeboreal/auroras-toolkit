@@ -2,7 +2,7 @@ import urllib.request
 import re
 
 try:
-    css_url = 'https://jpedrothejo.github.io/scripts/style.css'
+    css_url = 'https://jadeboreal.github.io/scripts/style.css'
     req = urllib.request.urlopen(css_url)
     css = req.read().decode('utf-8')
     print('CSS length:', len(css))

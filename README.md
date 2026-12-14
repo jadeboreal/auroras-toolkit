@@ -35,7 +35,7 @@ Removal levels in App Manager come from Universal Android Debloater Next Generat
 
 For phone-to-phone mirroring, import Android ARM64 adb under Settings → Binaries. Authorize the target phone over ADB, select it, and open Screen mirror. The bundled scrcpy server provides an H.264 video preview with three quality settings.
 
-Software Update checks for `.atk` assets in [GitHub Releases](https://github.com/jpedrothejo/auroras-toolkit/releases) and opens Android’s installer after downloading and verifying a newer build. **Update with File** also accepts a local signed `.atk` or APK. An `.atk` is the complete signed APK with an alternate extension. It must match the installed app’s package ID and signing certificate. Toolkit prompts before handing an older build to Android, which can block a downgrade.
+Software Update checks for `.atk` assets in [GitHub Releases](https://github.com/jadeboreal/auroras-toolkit/releases) and opens Android’s installer after downloading and verifying a newer build. **Update with File** also accepts a local signed `.atk` or APK. An `.atk` is the complete signed APK with an alternate extension. It must match the installed app’s package ID and signing certificate. Toolkit prompts before handing an older build to Android, which can block a downgrade.
 
 Toolkit v2 uses the Android application ID `dev.aurora.toolkit`. It can be installed alongside v1.2.
 
