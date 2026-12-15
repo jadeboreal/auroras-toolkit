@@ -35,15 +35,26 @@ abstract class ProcessBackend : Backend {
 
     override suspend fun run(command: String): CommandResult = withContext(Dispatchers.IO) {
         val process = spawn(merged(command))
-        val text = process.inputStream.bufferedReader().readText()
-        CommandResult(process.waitFor(), text.trimEnd())
+        try {
+            val text = process.inputStream.bufferedReader().use { it.readText() }
+            CommandResult(process.waitFor(), text.trimEnd())
+        } finally {
+            process.destroy()
+        }
     }
 
     override fun stream(command: String): Flow<String> = callbackFlow {
         val process = withContext(Dispatchers.IO) { spawn(merged(command)) }
         val reader = launch(Dispatchers.IO) {
-            process.inputStream.bufferedReader().forEachLine { trySend(it) }
-            close()
+            process.inputStream.bufferedReader().use { output ->
+                var line = output.readLine()
+                while (line != null) {
+                    send(line)
+                    line = output.readLine()
+                }
+            }
+            val status = process.waitFor()
+            close(if (status == 0) null else IllegalStateException("Command exited with code $status"))
         }
         awaitClose {
             reader.cancel()

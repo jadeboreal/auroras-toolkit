@@ -36,7 +36,7 @@ Removal levels in App Manager come from Universal Android Debloater Next Generat
 
 ## Mirroring and offline updates
 
-For phone-to-phone mirroring, import Android ARM64 adb under Settings → Binaries. Authorize the target phone over ADB, select it, and open Screen mirror. The bundled scrcpy server provides an H.264 video preview with three quality settings.
+For phone-to-phone mirroring, check adb under **Settings → Binaries**. Authorize the target phone over ADB, select it, and open Screen mirror. The bundled scrcpy server provides an H.264 video preview with three quality settings.
 
 Software Update checks for `.atk` assets in [GitHub Releases](https://github.com/jadeboreal/auroras-toolkit/releases) and opens Android’s installer after downloading and verifying a newer build. **Update with File** also accepts a local signed `.atk` or APK. An `.atk` is the complete signed APK with an alternate extension. It must match the installed app’s package ID and signing certificate. Toolkit prompts before handing an older build to Android, which can block a downgrade.
 
@@ -44,11 +44,13 @@ Toolkit v2 uses the Android application ID `dev.aurora.toolkit`. It can be insta
 
 ## Battery widgets
 
-Use **Customize** under **My widgets** on Toolkit Home to select readings. The same selection applies to **Toolkit Battery** widgets added from your Android launcher. Tap a launcher widget to open Battery. Android schedules periodic refreshes for launcher widgets.
+Use **Settings → Widgets** to choose readings for Toolkit Home and the Android launcher widget. Tap the widget for Battery or Device details. Android schedules periodic refreshes for launcher widgets.
 
 ## Binaries
 
-The app does not bundle odin4, adb or fastboot. In Settings under Binaries, import arm64 Android builds of the ones you need. They are copied to `/data/local/tmp/auroratoolkit` and added to PATH for every command.
+The beta bundles Android-native ARM64 adb, fastboot, and Odin4 for Android 11 and newer. **Settings → Binaries** reports each tool’s source and accepts compatible manual overrides. Root and Shizuku use separate private tool directories and ADB server ports. When upgrading from earlier Toolkit builds, import any custom tools again and pair wireless ADB once for the backend you use.
+
+The bundled Odin4 is an Android build of Llucs’ open-source project. Select a Download mode device before running it. The build recipe and notices are in [tools](tools/README.md). Settings also includes **Credits**.
 
 ## Notes
 
@@ -64,4 +66,4 @@ In Settings → App wallpaper, select a bundled image or choose a custom image f
 ## Local device features without ADB
 
 - The Device page displays basic information directly through Android's `Build` APIs. Root and Knox checks are displayed together with the basic device information and run when the Device page opens; use Refresh all device checks to rerun them.
-- For installing an APK on the same phone, the app opens Android's built-in package installer. Android asks you to confirm; this is not a silent install. The simple local flow handles one APK at a time. ADB/Shizuku/root is still needed for advanced installs on another device or split APK sets.
+- For installing an APK on the same phone, the app opens Android's built-in package installer. Android asks you to confirm; this is not a silent install. Toolkit supports local APKs and compatible split APK sets. Installations on a connected device use authorized ADB.

@@ -104,6 +104,13 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                    Text("• Added Settings → Credits for jadeboreal and the projects Toolkit uses.")
+                    Text("• Added Android-native adb, fastboot and odin4 for ARM64 phones on Android 11 or newer.")
+                    Text("• Isolated tool storage by backend and fixed command failure reporting and temporary file cleanup.")
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Toolkit v2.3-beta.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
                     Text("• Tabs fit available width. Classic scrolls on overflow, while Fit All and Compact shrink.")
                     Text("• Updated widget designs and moved widget controls to Settings.")
                     Text("• App Manager can select all matching apps in a category. Bulk removal asks for confirmation.")
@@ -282,7 +289,7 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
                     text = {
                         Text(
                             "To use most features (such as flashing Samsung firmware, running adb/shell commands, and installing APKs), please:\n\n" +
-                            "1. Import arm64 binaries for odin4, adb, and fastboot in Settings under Binaries.\n" +
+                            "1. Check built-in tools and import overrides under Settings → Binaries.\n" +
                             "2. Have Root or Shizuku access granted."
                         )
                     },

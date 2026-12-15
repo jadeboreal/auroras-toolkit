@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.3-beta.3
+
+- Added **Settings → Credits** for Toolkit creator and maintainer jadeboreal and the projects used by Toolkit.
+- Bundled Android-native ARM64 adb and fastboot 37.0.0 plus an Android build of Llucs’ open-source Odin4 7.3.1 for Android 11 or newer. Settings shows which tools are bundled or imported.
+- Gave root and Shizuku separate private tool directories and ADB configurations. Import custom binaries again and pair wireless ADB again when you first use the new backend directories.
+- Fixed command failures being reported as completed, kept tool imports atomic, and removed temporary files after installs and flashes.
+- Flashing requires a selected Download mode device. The built-in Odin4 offers validation without flashing. The erase toggle applies to imported tools that support it.
+- Kept the beta 1 and beta 2 changelogs.
+
 ## v2.3-beta.2
 
 - Tabs use their available width. Classic scrolls only when the full set overflows. Fit All and Compact shrink tab labels and spacing when needed.

@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.OdinSlot
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.core.Tool
+import dev.aurora.toolkit.core.ToolSource
 import dev.aurora.toolkit.data.Keys
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -41,16 +42,19 @@ fun FlashPage(vm: ToolkitViewModel) {
         if (uri != null && slot != null) vm.setSlot(slot, uri)
     }
 
-    LaunchedEffect(Unit) { vm.refreshTools() }
+    val backend by vm.activeBackend.collectAsStateWithLifecycle()
+    LaunchedEffect(backend) { vm.refreshTools() }
 
-    val odinReady = vm.toolStatus[Tool.ODIN] == true
-    val canFlash = odinReady && vm.slots.isNotEmpty() && !vm.flashRunning
+    val source = vm.toolStatus[Tool.ODIN]
+    val bundled = source == ToolSource.BUNDLED
+    val odinReady = source == ToolSource.IMPORTED || bundled
+    val canFlash = odinReady && vm.odinDevice != null && vm.slots.isNotEmpty() && !vm.flashRunning
 
     PageColumn("Flash", "Flash Samsung firmware to another phone with odin4") {
         GlassCard(title = "Before you start") {
             Muted("Put the other phone in Download mode and connect it with a USB OTG cable. odin4 needs raw USB access, which normally means root. Flashing the wrong files can brick the phone.")
             StatusBadge(
-                text = if (odinReady) "odin4 ready" else "odin4 not imported, add it in Settings under Binaries",
+                text = if (odinReady) "odin4 · ${source?.label}" else "Check odin4 and access under Settings → Binaries",
                 tone = if (odinReady) Tone.GOOD else Tone.WARN
             )
         }
@@ -91,7 +95,7 @@ fun FlashPage(vm: ToolkitViewModel) {
 
         GlassCard(title = "Phone in Download mode") {
             if (vm.odinDevices.isEmpty()) {
-                Muted("Scan to find connected phones. With a single phone odin4 picks it automatically.")
+                Muted("Scan to find connected phones, then select the phone to flash.")
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     vm.odinDevices.forEach { path ->
@@ -124,27 +128,34 @@ fun FlashPage(vm: ToolkitViewModel) {
                 onChange = { vm.set(Keys.REBOOT_AFTER_FLASH, it) }
             )
             SwitchSetting(
-                title = "Validate binaries",
-                description = "Runs odin4's home binary validation check (-V)",
+                title = if (bundled) "Validation only" else "Validate binaries",
+                description = if (bundled) "Checks the selected firmware and partition layout without flashing."
+                    else "Runs the imported tool’s binary validation option (-V)",
                 checked = settings.validateBinaries,
                 onChange = { vm.set(Keys.VALIDATE, it) }
             )
-            SwitchSetting(
-                title = "Erase userdata",
-                description = "Wipes the phone's data (-e)",
-                checked = vm.eraseUserdata,
-                onChange = { vm.eraseUserdata = it }
-            )
+            if (!bundled) {
+                SwitchSetting(
+                    title = "Erase userdata",
+                    description = "Wipes the phone's data (-e)",
+                    checked = vm.eraseUserdata,
+                    onChange = { vm.eraseUserdata = it }
+                )
+            }
         }
 
         SiteButton(
-            text = if (vm.flashRunning) "Flashing" else "Start flashing",
+            text = when {
+                vm.flashRunning -> "Running odin4"
+                bundled && settings.validateBinaries -> "Validate firmware"
+                else -> "Start flashing"
+            },
             onClick = {
                 confirm.ask(
                     enabled = settings.confirmDangerous,
-                    title = "Start flashing?",
+                    title = if (bundled && settings.validateBinaries) "Validate firmware?" else "Start flashing?",
                     message = "Do not unplug the phone or close the app until it finishes.",
-                    confirmText = "Flash",
+                    confirmText = if (bundled && settings.validateBinaries) "Validate" else "Flash",
                     action = vm::flash
                 )
             },

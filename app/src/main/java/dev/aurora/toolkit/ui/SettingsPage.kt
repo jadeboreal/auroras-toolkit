@@ -17,11 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.core.BackendPreference
 import dev.aurora.toolkit.core.Tool
+import dev.aurora.toolkit.core.ToolSource
 import dev.aurora.toolkit.data.Keys
 import dev.aurora.toolkit.data.AppFont
 import dev.aurora.toolkit.data.NavStyle
@@ -41,7 +44,8 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
         if (uri != null && tool != null) vm.importTool(tool, uri)
     }
 
-    LaunchedEffect(Unit) { vm.refreshTools() }
+    val backend by vm.activeBackend.collectAsStateWithLifecycle()
+    LaunchedEffect(backend) { vm.refreshTools() }
 
     PageColumn("Settings", "Customize the app") {
         GlassCard(title = "Appearance") {
@@ -134,7 +138,7 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
 
         GlassCard(title = "Flashing") {
             SwitchSetting("Reboot after flashing", settings.rebootAfterFlash, { vm.set(Keys.REBOOT_AFTER_FLASH, it) })
-            SwitchSetting("Validate binaries (-V)", settings.validateBinaries, { vm.set(Keys.VALIDATE, it) })
+            SwitchSetting("Validate firmware", settings.validateBinaries, { vm.set(Keys.VALIDATE, it) })
             SwitchSetting("Keep screen on while flashing", settings.keepAwakeWhileFlashing, { vm.set(Keys.KEEP_AWAKE, it) })
         }
 
@@ -155,9 +159,12 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
         }
 
         GlassCard(title = "Binaries") {
-            Muted("Import arm64 Android builds of these tools. They are copied to a folder only root and Shizuku can use.")
+            Muted("ARM64 phones on Android 11 or newer can use the built-in tools. A compatible import takes precedence for the active backend.")
+            if (backend == null) Muted("Grant root or Shizuku access to check or replace tools.")
+            vm.toolError?.let { Muted(it) }
             Tool.values().forEach { tool ->
-                val installed = vm.toolStatus[tool] == true
+                val source = vm.toolStatus[tool]
+                val imported = source == ToolSource.IMPORTED
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -165,18 +172,18 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                             if (settings.showDescriptions) Muted(tool.purpose)
                         }
                         Spacer(Modifier.width(8.dp))
-                        StatusBadge(if (installed) "Imported" else "Missing", if (installed) Tone.GOOD else Tone.NEUTRAL)
+                        StatusBadge(source?.label ?: "Unavailable", if (source == ToolSource.IMPORTED || source == ToolSource.BUNDLED) Tone.GOOD else Tone.NEUTRAL)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SiteButton(
-                            text = if (installed) "Replace" else "Import",
+                            text = if (imported) "Replace import" else "Import override",
                             onClick = {
                                 pendingTool = tool
                                 toolPicker.launch(arrayOf("*/*"))
                             },
-                            enabled = !vm.toolBusy
+                            enabled = backend != null && !vm.toolBusy
                         )
-                        SiteButton("Remove", { vm.removeTool(tool) }, enabled = installed && !vm.toolBusy)
+                        SiteButton("Remove", { vm.removeTool(tool) }, enabled = imported && !vm.toolBusy)
                     }
                 }
             }
@@ -196,6 +203,8 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
             )
         }
 
+        CreditsCard()
+
         GlassCard(title = "Reset") {
             SiteButton(
                 text = "Reset all settings",
@@ -203,7 +212,7 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                     confirm.ask(
                         enabled = true,
                         title = "Reset all settings?",
-                        message = "Theme, wallpaper and every option return to their defaults. Imported binaries stay.",
+                        message = "Theme, wallpaper and every option return to their defaults. Imported binaries are kept for the current backend.",
                         confirmText = "Reset",
                         action = vm::resetSettings
                     )
@@ -214,4 +223,35 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
         }
     }
     ConfirmHost(confirm)
+}
+
+@Composable
+private fun CreditsCard() {
+    val links = LocalUriHandler.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    GlassCard(title = "Credits") {
+        Text("jadeboreal", style = MaterialTheme.typography.titleSmall)
+        Muted("Toolkit creator and maintainer")
+        SiteButton(if (expanded) "Hide dependencies" else "View dependencies", { expanded = !expanded })
+        if (expanded) {
+            Credit("AndroidX and Jetpack Compose", "Google and Android Open Source Project contributors · Activity, Core, Lifecycle, DataStore and Compose.", "https://android.googlesource.com/platform/frameworks/support", links::openUri)
+            Credit("Kotlin and coroutines", "JetBrains and contributors.", "https://kotlinlang.org/", links::openUri)
+            Credit("Coil", "Coil contributors · image loading.", "https://github.com/coil-kt/coil", links::openUri)
+            Credit("Shizuku", "RikkaApps and contributors · Android shell access.", "https://github.com/RikkaApps/Shizuku", links::openUri)
+            Credit("scrcpy", "Genymobile and contributors · screen mirroring.", "https://github.com/Genymobile/scrcpy", links::openUri)
+            Credit("UAD Next Generation", "Universal Debloater Alliance and contributors · removal recommendations.", "https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation", links::openUri)
+            Credit("adb and fastboot", "Android Open Source Project and lzhiyong’s Android SDK Tools build.", "https://github.com/lzhiyong/android-sdk-tools", links::openUri)
+            Credit("Odin4", "Llucs and contributors · Samsung Download mode, with libusb, Crypto++ and LZ4.", "https://github.com/Llucs/odin4", links::openUri)
+            Credit("Apktool", "iBotPeaches and contributors · APK build tooling.", "https://github.com/iBotPeaches/Apktool", links::openUri)
+        }
+    }
+}
+
+@Composable
+private fun Credit(name: String, description: String, url: String, open: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(name, style = MaterialTheme.typography.titleSmall, preserveCase = true)
+        Muted(description)
+        SiteButton("Project source", { open(url) })
+    }
 }

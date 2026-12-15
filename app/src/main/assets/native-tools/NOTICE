@@ -1,0 +1,27 @@
+Toolkit native tools
+Toolkit is created and maintained by jadeboreal.
+
+adb and fastboot 37.0.0 are the Android ARM64 binaries from lzhiyong's
+Android SDK Tools release. They are built from the Android Open Source
+Project platform tools. The tagged build recipes fetch the corresponding
+AOSP source repositories, including the third-party libraries and their
+individual notices.
+https://github.com/lzhiyong/android-sdk-tools/tree/37.0.0
+https://github.com/lzhiyong/android-sdk-tools/releases/tag/37.0.0
+https://android.googlesource.com/platform/packages/modules/adb/
+https://android.googlesource.com/platform/system/core/
+https://android.googlesource.com/platform/external/libusb/
+
+Odin4 is copyright 2026 Llucs and contributors, Apache-2.0.
+Toolkit builds Odin4 v7.3.1 for Android with the NDK, with portable
+Crypto++ and dynamically linked libusb 1.0.29. Odin4 incorporates LZ4
+and xxHash by Yann Collet. The license texts are in licenses/.
+https://github.com/Llucs/odin4/tree/v7.3.1
+https://github.com/weidai11/cryptopp/tree/CRYPTOPP_8_9_0
+https://github.com/libusb/libusb/tree/v1.0.29
+
+The tagged Toolkit source includes the native build recipe and exact
+libusb source archive. libusb-1.0.so is an independent, replaceable
+shared library. Its LGPL terms, including modification and reverse
+engineering for debugging modifications to that library, continue to apply.
+https://github.com/jadeboreal/auroras-toolkit/tree/v2.3-beta.3/tools

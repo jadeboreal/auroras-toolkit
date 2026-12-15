@@ -38,6 +38,7 @@ import dev.aurora.toolkit.core.SystemFont
 import dev.aurora.toolkit.core.SystemFonts
 import dev.aurora.toolkit.core.Target
 import dev.aurora.toolkit.core.Tool
+import dev.aurora.toolkit.core.ToolSource
 import dev.aurora.toolkit.core.Toolbox
 import dev.aurora.toolkit.core.UriPaths
 import dev.aurora.toolkit.core.command
@@ -104,8 +105,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     val settings: StateFlow<AppSettings> =
         store.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    private val toolbox = Toolbox { access.backend(settings.value.backend) }
-    private val stager = Stager(application, toolbox)
+    private val toolbox = Toolbox(application) { access.backend(settings.value.backend) }
     private val mirror = ScrcpyMirror(application, toolbox)
     private val checks = Checks(toolbox, access)
 
@@ -122,7 +122,9 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     var deviceNote by mutableStateOf<String?>(null)
         private set
 
-    var toolStatus by mutableStateOf<Map<Tool, Boolean>>(emptyMap())
+    var toolStatus by mutableStateOf<Map<Tool, ToolSource>>(emptyMap())
+        private set
+    var toolError by mutableStateOf<String?>(null)
         private set
     var toolBusy by mutableStateOf(false)
         private set
@@ -341,7 +343,6 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     var flashRunning by mutableStateOf(false)
         private set
     val flashLog = mutableStateListOf<String>()
-    private var flashJob: Job? = null
 
     val apks = mutableStateListOf<PickedFile>()
     var installSplit by mutableStateOf(false)
@@ -789,32 +790,35 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         devicesBusy = true
         viewModelScope.launch {
             deviceNote = null
-            val output = runCatching { toolbox.run("adb devices -l") }.getOrNull()
-            when {
-                output == null -> deviceNote = "Grant root or Shizuku access first"
-                output.output.contains("not found") || output.output.contains("inaccessible") ->
-                    deviceNote = "adb is not imported yet. Add it in Settings under Binaries"
-                else -> {
-                    devices = parseAdbDevices(output.output)
-                    if (target.serial != null && devices.none { it.serial == target.serial }) {
-                        target = Target.Local
-                    }
-                    if (devices.isEmpty()) {
-                        if (toolbox.kind() == BackendKind.SHIZUKU) {
-                            deviceNote = "No phones detected. Note: Shizuku runs as shell and cannot access USB devices (/dev/bus/usb). Use Root backend for USB adb, or connect via Wi-Fi."
-                        } else {
-                            deviceNote = "No phones detected over adb"
-                        }
+            try {
+                val output = toolbox.run("adb devices -l")
+                check(output.ok) { output.output.ifBlank { "Could not list ADB devices" } }
+                devices = parseAdbDevices(output.output)
+                if (target.serial != null && devices.none { it.serial == target.serial }) {
+                    target = Target.Local
+                }
+                if (devices.isEmpty()) {
+                    if (toolbox.kind() == BackendKind.SHIZUKU) {
+                        deviceNote = "No phones detected. Note: Shizuku runs as shell and cannot access USB devices (/dev/bus/usb). Use Root backend for USB adb, or connect via Wi-Fi."
+                    } else {
+                        deviceNote = "No phones detected over adb"
                     }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                deviceNote = error.message ?: "Could not list ADB devices"
+            } finally {
+                devicesBusy = false
             }
-            devicesBusy = false
         }
     }
 
     fun refreshTools() {
         viewModelScope.launch {
-            toolStatus = runCatching { toolbox.scanTools() }.getOrDefault(emptyMap())
+            val backend = toolbox.kind()
+            val current = runCatching { toolbox.scanTools() }.getOrDefault(emptyMap())
+            if (backend == toolbox.kind()) toolStatus = current
         }
     }
 
@@ -822,23 +826,29 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         mirror.play(target, quality, surface, onSize)
     }
 
-    fun importTool(tool: Tool, uri: Uri) {
-        viewModelScope.launch {
-            toolBusy = true
-            runCatching {
-                getApplication<Application>().contentResolver.openInputStream(uri)?.use {
-                    toolbox.installTool(tool, it)
-                }
-            }
-            toolBusy = false
-            refreshTools()
-        }
+    fun importTool(tool: Tool, uri: Uri) = changeTool {
+        val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+            ?: error("Could not read the selected binary")
+        stream.use { toolbox.installTool(tool, it) }
     }
 
-    fun removeTool(tool: Tool) {
+    fun removeTool(tool: Tool) = changeTool { toolbox.removeTool(tool) }
+
+    private fun changeTool(action: suspend () -> Unit) {
+        if (toolBusy) return
+        toolBusy = true
+        toolError = null
         viewModelScope.launch {
-            runCatching { toolbox.removeTool(tool) }
-            refreshTools()
+            try {
+                action()
+                toolStatus = toolbox.scanTools()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                toolError = error.message ?: "Could not change the binary"
+            } finally {
+                toolBusy = false
+            }
         }
     }
 
@@ -871,8 +881,10 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             scanning = true
             val result = runCatching { toolbox.run("odin4 -l") }
             val text = result.getOrNull()?.output ?: result.exceptionOrNull()?.message.orEmpty()
-            odinDevices = text.lines().map { it.trim() }.filter { it.startsWith("/dev/") }
-            odinDevice = odinDevices.firstOrNull()
+            odinDevices = if (result.getOrNull()?.ok == true) {
+                Regex("""/dev/bus/usb/\d{3}/\d{3}""").findAll(text).map { it.value }.distinct().toList()
+            } else emptyList()
+            odinDevice = odinDevice?.takeIf { it in odinDevices } ?: odinDevices.singleOrNull()
             if (odinDevices.isEmpty()) {
                 flashLog.push("No Download mode phone found")
                 if (text.isNotBlank()) flashLog.push(text)
@@ -885,28 +897,38 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
 
     fun flash() {
         if (flashRunning || slots.isEmpty()) return
-        flashJob = viewModelScope.launch {
-            flashRunning = true
-            val current = settings.value
+        val device = odinDevice ?: return
+        val current = settings.value
+        val selectedSlots = slots.toMap()
+        val erase = eraseUserdata
+        flashRunning = true
+        viewModelScope.launch {
+            val staged = mutableListOf<String>()
+            var session: Toolbox? = null
             try {
+                val host = toolbox.pinned()
+                session = host
+                val (source, binary) = host.executable(Tool.ODIN)
+                val builtin = source == ToolSource.BUNDLED
+                val flashStager = Stager(getApplication<Application>(), host)
                 flashLog.push("Preparing files")
-                val args = StringBuilder()
-                for ((slot, file) in slots.entries.sortedBy { it.key.ordinal }) {
-                    val path = stager.pathFor(file.uri)
+                val args = StringBuilder("${quote(binary)} -d ${quote(device)}")
+                for ((slot, file) in selectedSlots.entries.sortedBy { it.key.ordinal }) {
+                    val path = flashStager.pathFor(file.uri) { staged.add(it) }
                     flashLog.push("${slot.label}: ${file.name}")
                     args.append(" ${slot.flag} ${quote(path)}")
                 }
-                if (current.rebootAfterFlash) args.append(" --reboot")
-                if (current.validateBinaries) args.append(" -V")
-                if (eraseUserdata) args.append(" -e")
-                odinDevice?.let { args.append(" -d ${quote(it)}") }
-                toolbox.stream("odin4$args").collect { flashLog.push(it) }
-                flashLog.push("Finished")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                flashLog.push("Error: ${e.message}")
+                if (current.rebootAfterFlash && (!builtin || !current.validateBinaries)) args.append(" --reboot")
+                if (current.validateBinaries) args.append(if (builtin) " --check-only" else " -V")
+                if (!builtin && erase) args.append(" -e")
+                host.stream(args.toString()).collect { flashLog.push(it) }
+                flashLog.push(if (builtin && current.validateBinaries) "Validation completed" else "Flash completed")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                flashLog.push("Error: ${error.message}")
             } finally {
+                session?.let { removeStagedFiles(it, staged) }
                 flashRunning = false
             }
         }
@@ -972,6 +994,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun installFiles(context: Context, target: Target, job: List<PickedFile>, flags: String): String {
         val directory = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "install-").toFile()
         val remoteFiles = mutableListOf<String>()
+        var session: Toolbox? = null
         try {
             val files = job.flatMapIndexed { index, file ->
                 val destination = File(directory, index.toString()).apply { check(mkdir()) }
@@ -982,32 +1005,26 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                 InstallFiles.submit(context, files)
                 return "Submitted ${files.size} APK(s) to Android. Confirm installation when prompted."
             }
-            val sessionToolbox = toolbox.pinned()
-            files.forEachIndexed { index, apk ->
-                val name = "${directory.name}-$index.apk"
-                remoteFiles.add("${dev.aurora.toolkit.core.Paths.STAGED}/$name")
-                apk.inputStream().use { sessionToolbox.stage(name, it) }
+            val host = toolbox.pinned()
+            session = host
+            files.forEach { apk ->
+                remoteFiles.add(apk.inputStream().use { host.stage(it, apk.name) })
             }
             val subcommand = if (files.size == 1) "install" else "install-multiple"
-            val result = sessionToolbox.run(installCommand(target, subcommand, flags, remoteFiles))
+            val args = remoteFiles.joinToString(" ") { quote(it) }
+            val result = host.run("adb -s ${quote(target.serial.orEmpty())} $subcommand $flags $args")
             check(result.ok) { result.output.ifBlank { "ADB installer failed." } }
             return result.output.ifBlank { "Installation completed." }
         } finally {
             directory.deleteRecursively()
-            if (remoteFiles.isNotEmpty()) {
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    runCatching { toolbox.run("rm -f -- ${remoteFiles.joinToString(" ") { quote(it) }}") }
-                }
-            }
+            session?.let { removeStagedFiles(it, remoteFiles) }
         }
     }
 
-    private fun installCommand(target: Target, sub: String, flags: String, paths: List<String>): String {
-        val files = paths.joinToString(" ") { quote(it) }
-        return if (target.isLocal) {
-            "pm $sub $flags $files"
-        } else {
-            "adb -s ${quote(target.serial.orEmpty())} $sub $flags $files"
+    private suspend fun removeStagedFiles(host: Toolbox, paths: List<String>) {
+        if (paths.isEmpty()) return
+        withContext(kotlinx.coroutines.NonCancellable) {
+            runCatching { host.run("rm -f -- ${paths.joinToString(" ") { quote(it) }}") }
         }
     }
 
