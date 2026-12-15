@@ -30,6 +30,9 @@ enum class ThemeName(val label: String) {
     HOLO("Android Holo"),
     MATERIAL_EXPRESSIVE("Dynamic (Material You)");
 
+    val supportsCustomAccent: Boolean
+        get() = this == AURORA || this == METRO || this == MATERIAL_EXPRESSIVE
+
     fun resolve(date: LocalDate): ThemeName = when {
         this != AUTOMATIC -> this
         date.month == Month.OCTOBER || (date.month == Month.NOVEMBER && date.dayOfMonth == 1) -> HALLOWEEN
@@ -71,6 +74,7 @@ enum class UpdateChannel(val label: String) {
 
 data class AppSettings(
     val theme: ThemeName = ThemeName.AUTOMATIC,
+    val accentColor: String? = null,
     val roundness: Float = DEFAULT_ROUNDNESS,
     val cardOpacity: Float = 0.78f,
     val boldText: Boolean = false,
@@ -98,6 +102,7 @@ data class AppSettings(
 
 object Keys {
     val THEME = stringPreferencesKey("theme")
+    val ACCENT_COLOR = stringPreferencesKey("accent_color")
     val ROUNDNESS = floatPreferencesKey("roundness")
     val CARD_OPACITY = floatPreferencesKey("card_opacity")
     val BOLD_TEXT = booleanPreferencesKey("bold_text")
@@ -130,6 +135,7 @@ private fun Preferences.toSettings(): AppSettings {
     val d = AppSettings()
     return AppSettings(
         theme = enumOf(Keys.THEME, d.theme),
+        accentColor = normalizeAccentColor(this[Keys.ACCENT_COLOR]),
         roundness = this[Keys.ROUNDNESS] ?: d.roundness,
         cardOpacity = this[Keys.CARD_OPACITY] ?: d.cardOpacity,
         boldText = this[Keys.BOLD_TEXT] ?: d.boldText,
@@ -155,6 +161,11 @@ private fun Preferences.toSettings(): AppSettings {
         updateChannel = enumOf(Keys.UPDATE_CHANNEL, d.updateChannel)
     )
 }
+
+private val accentHex = Regex("[0-9a-fA-F]{6}")
+
+internal fun normalizeAccentColor(value: String?): String? =
+    value?.trim()?.removePrefix("#")?.takeIf(accentHex::matches)?.let { "#${it.uppercase(java.util.Locale.ROOT)}" }
 
 class SettingsStore(private val context: Context) {
 

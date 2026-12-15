@@ -104,31 +104,15 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Moved cropped processor artwork to the left of the chip name, clock range, core count and architecture. The card shows the fastest clock at refresh when available.")
-                    Text("• Added expandable package descriptions from the debloat catalog and from Android when available.")
-                    Text("• App Manager and App Launcher fill the screen behind the system bars while keeping the controls clear of them.")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Toolkit v2.3-beta.3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Added Settings → Credits for jadeboreal and the projects Toolkit uses.")
-                    Text("• Added Android-native adb, fastboot and odin4 for ARM64 phones on Android 11 or newer.")
-                    Text("• Isolated tool storage by backend and fixed command failure reporting and temporary file cleanup.")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Toolkit v2.3-beta.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Tabs fit available width. Classic scrolls on overflow, while Fit All and Compact shrink.")
-                    Text("• Updated widget designs and moved widget controls to Settings.")
-                    Text("• App Manager can select all matching apps in a category. Bulk removal asks for confirmation.")
-                    Text("• Install accepts APK, ATK, APKM, compatible APKS, and APK-only XAPK and ZIP bundles.")
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Toolkit v2.3-beta.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Tablet gutters scroll and the tab bar spans the available width.")
-                    Text("• Widgets can show SoC temperature, internal storage, and available RAM.")
-                    Text("• Device shows your processor name and a manufacturer product image when available.")
+                    Text("• Added preset and custom hex accents for Aurora, Windows Metro, and Material You.")
+                    Text("• Improved tablet scrolling and tab layouts.")
+                    Text("• Redesigned the Home and launcher widgets. Settings now controls widget readings including SoC temperature, RAM, and storage.")
+                    Text("• Device shows cropped chip artwork, the CPU model, core count, architecture, and clocks in GHz when available. Hardware details can be copied.")
+                    Text("• App Manager and App Launcher fill the screen. App Manager adds expandable descriptions, quick search clearing, and a review of selected apps across filters.")
+                    Text("• Install supports APK, ATK, APKM, compatible APKS, and APK-only XAPK and ZIP bundles.")
+                    Text("• Added Credits and bundled Android-native ARM64 adb, fastboot, and odin4 for Android 11 or newer.")
+                    Text("• Root and Shizuku use separate tool directories. Reimport custom binaries and pair wireless ADB again when first using these directories.")
+                    Text("• Fixed command failure reporting and temporary file cleanup. Odin4 can validate firmware without flashing.")
                 }
                 if (fullHistory) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -65,19 +66,23 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
     val confirm = rememberConfirmState()
     var showLog by remember { mutableStateOf(false) }
     val target = vm.target
-    var search by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(AppType.ALL) }
-    var riskFilter by remember { mutableStateOf<RemovalRisk?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var type by rememberSaveable { mutableStateOf(AppType.ALL) }
+    var riskFilter by rememberSaveable { mutableStateOf<RemovalRisk?>(null) }
     var selected by remember(target) { mutableStateOf(emptySet<String>()) }
+    var reviewingSelection by remember(target) { mutableStateOf(false) }
+    val appListState = rememberLazyListState()
+    val reviewListState = rememberLazyListState()
     val apps = vm.installedApps
 
     LaunchedEffect(apps) {
         selected = selected intersect apps.mapTo(mutableSetOf()) { it.packageName }
     }
     val filtered = remember(apps, search, type, riskFilter, launcherOnly) {
+        val query = search.trim()
         apps.filter { app ->
-            val matchesText = app.label.contains(search, ignoreCase = true) ||
-                app.packageName.contains(search, ignoreCase = true)
+            val matchesText = app.label.contains(query, ignoreCase = true) ||
+                app.packageName.contains(query, ignoreCase = true)
             val matchesType = when (type) {
                 AppType.ALL -> true
                 AppType.SYSTEM -> app.isSystem
@@ -86,6 +91,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
             matchesText && matchesType && (!launcherOnly || app.launchable) && (riskFilter == null || app.removalRisk == riskFilter)
         }
     }
+    val shownApps = if (reviewingSelection) apps.filter { it.packageName in selected } else filtered
 
     val categoryPackages = remember(filtered) { filtered.mapTo(mutableSetOf()) { it.packageName } }
     val categorySelected = categoryPackages.isNotEmpty() && selected.containsAll(categoryPackages)
@@ -102,37 +108,54 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
             }
             SiteButton("Close", onDismiss)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            state = if (reviewingSelection) reviewListState else appListState,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Search apps") },
-                        singleLine = true,
-                        shape = shape()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AppType.entries.forEach { option ->
-                            FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option.label) }, shape = shape())
-                        }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = riskFilter == null, onClick = { riskFilter = null }, label = { Text("All removal levels") }, shape = shape())
-                        RemovalRisk.entries.forEach { level ->
-                            FilterChip(selected = riskFilter == level, onClick = { riskFilter = level }, label = { Text(level.label) }, shape = shape())
-                        }
-                    }
-                    if (!launcherOnly) {
-                        SiteButton(
-                            if (categorySelected) "Clear this category" else "Select all apps in this category",
+                    if (reviewingSelection) {
+                        TextButton(
                             onClick = {
-                                selected = if (categorySelected) selected - categoryPackages else selected + categoryPackages
+                                selected = emptySet()
+                                reviewingSelection = false
                             },
-                            enabled = categoryPackages.isNotEmpty() && !vm.loadingApps && !vm.debloatRunning,
-                            modifier = Modifier.fillMaxWidth()
+                            enabled = selected.isNotEmpty() && !vm.debloatRunning
+                        ) { Text("Clear selection") }
+                    } else {
+                        OutlinedTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Search apps") },
+                            trailingIcon = if (search.isNotEmpty()) ({
+                                TextButton(onClick = { search = "" }) { Text("Clear") }
+                            }) else null,
+                            singleLine = true,
+                            shape = shape()
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AppType.entries.forEach { option ->
+                                FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option.label) }, shape = shape())
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = riskFilter == null, onClick = { riskFilter = null }, label = { Text("All removal levels") }, shape = shape())
+                            RemovalRisk.entries.forEach { level ->
+                                FilterChip(selected = riskFilter == level, onClick = { riskFilter = level }, label = { Text(level.label) }, shape = shape())
+                            }
+                        }
+                        if (!launcherOnly) {
+                            SiteButton(
+                                if (categorySelected) "Clear this category" else "Select all apps in this category",
+                                onClick = {
+                                    selected = if (categorySelected) selected - categoryPackages else selected + categoryPackages
+                                },
+                                enabled = categoryPackages.isNotEmpty() && !vm.loadingApps && !vm.debloatRunning,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
@@ -144,11 +167,13 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                 }
             } else {
                 item {
-                    Text(if (launcherOnly) "${filtered.size} apps" else "${filtered.size} apps · ${selected.size} selected",
+                    Text(if (launcherOnly || reviewingSelection) "${shownApps.size} apps" else "${shownApps.size} apps · ${selected.size} selected",
                         style = MaterialTheme.typography.labelMedium, color = Base.muted)
                 }
-                if (filtered.isEmpty()) item { Muted("No apps match these filters.") }
-                items(filtered, key = { it.packageName }) { app ->
+                if (shownApps.isEmpty()) item {
+                    Muted(if (reviewingSelection) "No apps selected." else "No apps match these filters.")
+                }
+                items(shownApps, key = { it.packageName }) { app ->
                     GlassCard(modifier = if (LocalInterfaceMotion.current) Modifier.animateItem() else Modifier) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -191,20 +216,32 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
             }
         }
 
-        if (!launcherOnly) SiteButton(
-            text = if (vm.debloatRunning) "Uninstalling…" else "Uninstall selected (${selected.size})",
-            onClick = {
-                val packages = selected.toList()
-                confirm.ask(settings.confirmDangerous || packages.size > 1, "Uninstall ${packages.size} apps?",
-                    "The selected apps will be removed for the current user on ${target.label}.",
-                    "Uninstall") {
-                    if (vm.target == target) vm.uninstallApps(packages)
+        if (!launcherOnly) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selected.isNotEmpty() || reviewingSelection) {
+                    TextButton(
+                        onClick = { reviewingSelection = !reviewingSelection },
+                        modifier = Modifier.weight(0.85f)
+                    ) {
+                        Text(if (reviewingSelection) "All results" else "Review selection")
+                    }
                 }
-            },
-            enabled = selected.isNotEmpty() && !vm.debloatRunning && !vm.loadingApps,
-            danger = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+                SiteButton(
+                    text = if (vm.debloatRunning) "Uninstalling…" else "Uninstall selected (${selected.size})",
+                    onClick = {
+                        val packages = selected.toList()
+                        confirm.ask(settings.confirmDangerous || packages.size > 1, "Uninstall ${packages.size} apps?",
+                            "The selected apps will be removed for the current user on ${target.label}.",
+                            "Uninstall") {
+                            if (vm.target == target) vm.uninstallApps(packages)
+                        }
+                    },
+                    enabled = selected.isNotEmpty() && !vm.debloatRunning && !vm.loadingApps,
+                    danger = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
     ConfirmHost(confirm)
     if (showLog) {

@@ -60,6 +60,9 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 InfoRow("Active theme", LocalThemeName.current.label)
                 if (settings.showDescriptions) Muted("Halloween in October through November 1, Christmas from December 1 to 26, and Aurora the rest of the year.")
             }
+            if (settings.theme.supportsCustomAccent) {
+                AccentSettings(settings.accentColor, vm::setAccentColor)
+            }
             if (settings.theme !in setOf(ThemeName.MATERIAL_EXPRESSIVE, ThemeName.METRO, ThemeName.HOLO)) {
                 SliderSetting(
                     title = "Roundness",

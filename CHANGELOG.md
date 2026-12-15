@@ -1,36 +1,17 @@
 # Changelog
 
-## v2.3-beta.4
+## v2.3
 
-- Reworked the Device processor card. Cropped manufacturer artwork sits beside the chip name, available CPU cores, and primary ABI.
-- Added the CPU clock range and fastest sampled clock in GHz for this phone and authorized ADB targets that report those readings.
-- Added offline, expandable package descriptions from UAD Next Generation in Debloat & App Manager. Locally installed apps can also supply their own descriptions.
-- Extended the App Manager and App Launcher backgrounds behind Android’s status and navigation bars. Search, list, and uninstall controls stay within the usable screen area.
-- Kept the beta 1, beta 2, and beta 3 changelogs.
-
-## v2.3-beta.3
-
-- Added **Settings → Credits** for Toolkit creator and maintainer jadeboreal and the projects used by Toolkit.
-- Bundled Android-native ARM64 adb and fastboot 37.0.0 plus an Android build of Llucs’ open-source Odin4 7.3.1 for Android 11 or newer. Settings shows which tools are bundled or imported.
-- Gave root and Shizuku separate private tool directories and ADB configurations. Import custom binaries again and pair wireless ADB again when you first use the new backend directories.
-- Fixed command failures being reported as completed, kept tool imports atomic, and removed temporary files after installs and flashes.
-- Flashing requires a selected Download mode device. The built-in Odin4 offers validation without flashing. The erase toggle applies to imported tools that support it.
-- Kept the beta 1 and beta 2 changelogs.
-
-## v2.3-beta.2
-
-- Tabs use their available width. Classic scrolls only when the full set overflows. Fit All and Compact shrink tab labels and spacing when needed.
-- Redesigned Home and Android launcher widgets with reading tiles. Move widget configuration to **Settings → Widgets**. The launcher widget adapts to its size and shows the number of hidden readings.
-- Added **Select all apps in this category** in Debloat & App Manager. It respects the active search, app-type, and risk filters, and can clear the same results without clearing other selections. Bulk uninstall asks for confirmation.
-- The Install tab accepts signed APK and ATK files, ZIP-based APKM bundles, compatible device-specific APKS archives, and APK-only XAPK and ZIP bundles. Android confirms local installs of single APKs and split sets. Extra OBB game files and ambiguous multi-variant bundles need a compatible export.
-- Included the beta 1 changes in the beta 2 release notes and in-app changelog.
-
-## v2.3-beta.1
-
-- Tablet pages scroll from either side of the centered content. All tab-bar styles use the available tablet width.
-- Toolkit Home and launcher widgets can show SoC temperature, available RAM, and free internal storage. Resize the launcher widget to show more selected metrics.
-- Device shows the identified CPU model in Hardware and adds a processor card with manufacturer artwork for supported chips.
-- SoC readings depend on the phone’s sensors and authorized access. Values that the device does not expose appear as unavailable. Manufacturer images need a network connection when first loaded.
+- Added preset and custom hex accent colors in **Settings → Appearance** for Aurora, Windows Metro, and Material You. **Theme default** restores the theme’s original accent.
+- Improved tablet layouts. Pages scroll from the side gutters and the tab bar spans the available width. Classic scrolls on overflow, while Fit All and Compact shrink to fit.
+- Redesigned Toolkit Home and launcher widgets and moved their controls to **Settings → Widgets**. Widgets can show SoC temperature, available RAM, and free internal storage. The launcher widget adapts to its size and counts hidden readings.
+- Added a Device card with cropped manufacturer chip artwork beside the CPU model, available cores, primary ABI, and clock range and fastest sampled speed in GHz when reported. Hardware details can be copied, including readings from authorized ADB targets.
+- Made App Manager and App Launcher edge-to-edge while keeping controls clear of the system bars. App Manager shows expandable offline descriptions from UAD Next Generation or from locally installed apps when available.
+- Added one-tap search clearing and a selection review across filters. Select all applies to the current category and filters. Bulk uninstall asks for confirmation.
+- The Install tab accepts signed APK and ATK files, ZIP-based APKM bundles, device-compatible APKS archives, and XAPK and ZIP bundles containing only APKs. Android confirms local installs. Extra OBB files and ambiguous multi-variant bundles need a compatible export.
+- Bundled ARM64 adb and fastboot 37.0.0 and an Android build of Llucs’ open-source Odin4 7.3.1 for Android 11 or newer. Settings shows which tools are bundled or imported. **Settings → Credits** lists jadeboreal and Toolkit’s dependencies.
+- Root and Shizuku now use separate private tool directories and ADB configurations. Reimport custom binaries and pair wireless ADB again when first using the new backend directories.
+- Fixed command failure reporting, made tool imports atomic, and cleaned up temporary files after installs and flashes. Firmware flashing requires a selected Download mode device. Built-in Odin4 can validate without flashing, and the erase toggle applies to compatible imported tools.
 
 ## v2.2
 

@@ -782,6 +782,13 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { store.remove(Keys.WALLPAPER) }
     }
 
+    fun setAccentColor(color: String?) {
+        viewModelScope.launch {
+            if (color == null) store.remove(Keys.ACCENT_COLOR)
+            else store.set(Keys.ACCENT_COLOR, color)
+        }
+    }
+
     fun resetSettings() {
         viewModelScope.launch { store.reset() }
     }

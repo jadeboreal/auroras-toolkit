@@ -33,7 +33,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
@@ -189,9 +191,11 @@ fun BatteryPage(vm: ToolkitViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HardwareSection(vm: ToolkitViewModel) {
     val target = vm.target
+    val clipboard = LocalClipboardManager.current
     var refresh by remember { mutableIntStateOf(0) }
     val backend by vm.activeBackend.collectAsStateWithLifecycle()
     val hardware by key(target) {
@@ -214,7 +218,20 @@ fun HardwareSection(vm: ToolkitViewModel) {
         } else {
             Muted(if (hardware == null) "Reading hardware…" else "Could not read hardware. Check the connection and try again.")
         }
-        SiteButton("Refresh hardware", { refresh++ }, enabled = hardware != null)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SiteButton("Refresh hardware", { refresh++ }, enabled = hardware != null)
+            if (snapshot != null) {
+                SiteButton("Copy hardware details", {
+                    val report = buildString {
+                        snapshot.rows.forEach { (label, value) -> appendLine("$label: $value") }
+                        snapshot.clocks.minKHz?.let { appendLine("CPU minimum: ${CpuClocks.ghz(it)}") }
+                        snapshot.clocks.maxKHz?.let { appendLine("CPU maximum: ${CpuClocks.ghz(it)}") }
+                        snapshot.clocks.sampledKHz?.let { appendLine("Fastest clock at refresh: ${CpuClocks.ghz(it)}") }
+                    }.trimEnd()
+                    clipboard.setText(AnnotatedString(report))
+                })
+            }
+        }
     }
 }
 

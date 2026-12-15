@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -172,7 +174,7 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         )
     }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val colors = remember(context, configuration, theme) {
+    val themeColors = remember(context, configuration, theme) {
         when (theme) {
             ThemeName.AURORA -> darkColorScheme(
                 primary = staticPalette.link,
@@ -238,17 +240,37 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
             )
         }
     }
-    val palette = remember(colors, staticPalette, theme) { if (theme == ThemeName.MATERIAL_EXPRESSIVE) {
-        Palette(
-            primary = colors.primaryContainer.copy(alpha = 0.45f),
-            hover = colors.primary.copy(alpha = 0.5f),
-            button = colors.primaryContainer,
-            link = colors.primary,
-            glow = colors.primary.copy(alpha = 0.35f)
-        )
-    } else {
-        staticPalette
-    } }
+    val customAccent = settings.accentColor?.takeIf { settings.theme.supportsCustomAccent }
+    val accent = remember(customAccent, themeColors) {
+        customAccent?.let { AccentTones(accentSwatch(it), themeColors.surfaceVariant) }
+    }
+    val colors = remember(themeColors, accent) {
+        accent?.let {
+            themeColors.copy(
+                primary = it.foreground,
+                onPrimary = Color.Black,
+                primaryContainer = it.container,
+                onPrimaryContainer = Color.White,
+                secondary = it.foreground,
+                onSecondary = Color.Black,
+                secondaryContainer = it.container,
+                onSecondaryContainer = Color.White,
+                surfaceTint = it.foreground
+            )
+        } ?: themeColors
+    }
+    val palette = remember(themeColors, staticPalette, theme, accent) {
+        val default = if (theme == ThemeName.MATERIAL_EXPRESSIVE) {
+            Palette(
+                primary = themeColors.primaryContainer.copy(alpha = 0.45f),
+                hover = themeColors.primary.copy(alpha = 0.5f),
+                button = themeColors.primaryContainer,
+                link = themeColors.primary,
+                glow = themeColors.primary.copy(alpha = 0.35f)
+            )
+        } else staticPalette
+        accent?.let { default.copy(button = it.container, link = it.foreground) } ?: default
+    }
     val shapes = remember(radius) { Shapes(
         extraSmall = RoundedCornerShape(radius / 2),
         small = RoundedCornerShape(radius),
@@ -266,6 +288,16 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
     }
+}
+
+internal fun accentSwatch(hex: String): Color = Color(hex.removePrefix("#").toInt(16) or 0xFF000000.toInt())
+
+internal class AccentTones(seed: Color, surface: Color) {
+    val foreground = (0..20).asSequence()
+        .map { lerp(seed, Color.White, it / 20f) }
+        .firstOrNull { (it.luminance() + 0.05f) / (surface.luminance() + 0.05f) >= 4.5f }
+        ?: Color.White
+    val container = lerp(seed, Color.Black, 0.67f)
 }
 
 @Composable
