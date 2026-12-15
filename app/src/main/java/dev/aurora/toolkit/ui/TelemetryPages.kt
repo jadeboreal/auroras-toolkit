@@ -1,7 +1,9 @@
 package dev.aurora.toolkit.ui
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,9 +11,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -28,10 +30,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Size
+import coil.transform.Transformation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,11 +47,14 @@ import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.WidgetMetric
 import dev.aurora.toolkit.WidgetReadings
 import dev.aurora.toolkit.core.BatterySnapshot
+import dev.aurora.toolkit.core.CpuClocks
 import dev.aurora.toolkit.core.DeviceTelemetry
 import dev.aurora.toolkit.core.HardwareSnapshot
+import dev.aurora.toolkit.core.ProcessorArtwork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 private fun rememberWidgetSelection(): Set<WidgetMetric> {
@@ -210,23 +221,98 @@ fun HardwareSection(vm: ToolkitViewModel) {
 @Composable
 private fun ProcessorCard(hardware: HardwareSnapshot?, loading: Boolean) {
     val processor = hardware?.processor
-    val artwork = processor?.artworkUrl
+    val artwork = processor?.artwork
+    val context = LocalContext.current
     var imageFailed by remember(artwork) { mutableStateOf(false) }
     GlassCard {
-        if (artwork != null && !imageFailed) {
-            Box(Modifier.fillMaxWidth().height(155.dp).clip(shape())
-                .background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-                AsyncImage(
-                    model = artwork,
-                    contentDescription = "Manufacturer image of ${processor.name}",
-                    modifier = Modifier.fillMaxWidth().height(155.dp),
-                    contentScale = ContentScale.Fit,
-                    onError = { imageFailed = true }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(86.dp).clip(shape()).background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center
+            ) {
+                ProcessorPlaceholder()
+                if (artwork != null && !imageFailed) {
+                    val request = remember(context, artwork) {
+                        ImageRequest.Builder(context)
+                            .data(artwork.url)
+                            .size(Size.ORIGINAL)
+                            .transformations(ProcessorCrop(artwork))
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = "Manufacturer image of ${processor.name}",
+                        modifier = Modifier.matchParentSize(),
+                        contentScale = ContentScale.Fit,
+                        onError = { imageFailed = true }
+                    )
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    processor?.name ?: if (loading) "Reading processor…" else "Processor not reported",
+                    style = MaterialTheme.typography.titleLarge,
+                    preserveCase = processor != null
                 )
+                if (hardware != null) {
+                    val details = listOfNotNull(
+                        hardware.availableCores?.let { "$it available cores" },
+                        hardware.primaryAbi
+                    ).joinToString(" · ")
+                    if (details.isNotEmpty()) Muted(details)
+                    val clocks = hardware.clocks
+                    val minimum = clocks.minKHz
+                    val maximum = clocks.maxKHz
+                    val speed = when {
+                        minimum != null && maximum != null && minimum < maximum ->
+                            "${CpuClocks.ghz(minimum)} – ${CpuClocks.ghz(maximum)}"
+                        maximum != null -> "up to ${CpuClocks.ghz(maximum)}"
+                        minimum != null -> "minimum ${CpuClocks.ghz(minimum)}"
+                        else -> "clock range unavailable"
+                    }
+                    Text(speed, style = MaterialTheme.typography.bodyMedium, preserveCase = true)
+                    clocks.sampledKHz?.let {
+                        Text("fastest at refresh · ${CpuClocks.ghz(it)}", color = Base.muted,
+                            style = MaterialTheme.typography.bodySmall, preserveCase = true)
+                    }
+                }
             }
         }
-        Text(processor?.name ?: if (loading) "Reading processor…" else "Processor not reported",
-            style = MaterialTheme.typography.headlineSmall, preserveCase = processor != null)
-        if (processor != null && (artwork == null || imageFailed)) Muted("Manufacturer photo unavailable")
+    }
+}
+
+private class ProcessorCrop(private val artwork: ProcessorArtwork) : Transformation {
+    override val cacheKey = "processor-crop:${artwork.cropHeight}:${artwork.centerY}"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val edge = (input.height * artwork.cropHeight).roundToInt()
+            .coerceIn(1, minOf(input.width, input.height))
+        val left = (input.width - edge) / 2
+        val top = (input.height * artwork.centerY - edge / 2f).roundToInt().coerceIn(0, input.height - edge)
+        return Bitmap.createBitmap(input, left, top, edge, edge)
+    }
+}
+
+@Composable
+private fun ProcessorPlaceholder() {
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+    Canvas(Modifier.size(42.dp)) {
+        val edge = size.width
+        val inset = edge * 0.22f
+        val far = edge - inset
+        val stroke = Stroke(2.dp.toPx())
+        drawRoundRect(color, Offset(inset, inset), androidx.compose.ui.geometry.Size(far - inset, far - inset),
+            CornerRadius(4.dp.toPx()), style = stroke)
+        for (fraction in listOf(0.36f, 0.50f, 0.64f)) {
+            val pin = edge * fraction
+            drawLine(color, Offset(pin, 0f), Offset(pin, inset), stroke.width)
+            drawLine(color, Offset(pin, far), Offset(pin, edge), stroke.width)
+            drawLine(color, Offset(0f, pin), Offset(inset, pin), stroke.width)
+            drawLine(color, Offset(far, pin), Offset(edge, pin), stroke.width)
+        }
     }
 }

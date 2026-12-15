@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,6 +178,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                                 modifier = Modifier.semantics { contentDescription = "Select ${app.label}" }
                             )
                         }
+                        if (!launcherOnly) AppDescription(app.description)
                     }
                 }
             }
@@ -212,5 +214,30 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
             text = { LogView(vm.debloatLog, settings.terminalFontSize, maxHeight = 240.dp) },
             confirmButton = { SiteButton("Close", { showLog = false }) }
         )
+    }
+}
+
+@Composable
+private fun AppDescription(description: String?) {
+    if (description == null) {
+        Text("Description unavailable", style = MaterialTheme.typography.bodySmall, color = Base.muted)
+        return
+    }
+    var expanded by rememberSaveable(description) { mutableStateOf(false) }
+    var canExpand by remember(description) { mutableStateOf(false) }
+    Text(
+        description,
+        modifier = Modifier.fillMaxWidth(),
+        preserveCase = true,
+        maxLines = if (expanded) Int.MAX_VALUE else 3,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodySmall,
+        color = Base.muted,
+        onTextLayout = { if (!expanded) canExpand = it.hasVisualOverflow }
+    )
+    if (expanded || canExpand) {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "Show less" else "Full description")
+        }
     }
 }

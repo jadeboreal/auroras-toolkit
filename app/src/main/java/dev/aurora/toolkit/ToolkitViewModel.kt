@@ -26,6 +26,7 @@ import dev.aurora.toolkit.core.Checks
 import dev.aurora.toolkit.ui.isValidImei
 import dev.aurora.toolkit.core.ConnectedDevice
 import dev.aurora.toolkit.core.ChipTemperature
+import dev.aurora.toolkit.core.CpuClocks
 import dev.aurora.toolkit.core.DeviceTelemetry
 import dev.aurora.toolkit.core.InstallFiles
 import dev.aurora.toolkit.core.KnoxReport
@@ -48,6 +49,7 @@ import dev.aurora.toolkit.data.AppSettings
 import dev.aurora.toolkit.data.Keys
 import dev.aurora.toolkit.data.RemovalRisk
 import dev.aurora.toolkit.data.loadRemovalLevels
+import dev.aurora.toolkit.data.loadAppDescriptions
 import dev.aurora.toolkit.data.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +91,8 @@ data class AppPackage(
     val label: String,
     val isSystem: Boolean,
     val removalRisk: RemovalRisk,
-    val launchable: Boolean
+    val launchable: Boolean,
+    val description: String?
 )
 
 fun SnapshotStateList<String>.push(line: String, cap: Int = 3000) {
@@ -495,8 +498,19 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun readHardware(current: Target) = withContext(Dispatchers.IO) {
         val app = getApplication<Application>()
-        if (current.isLocal) DeviceTelemetry.hardware(app, readLocalChipTemperature())
-        else DeviceTelemetry.remoteHardware(app, runOnTarget(current, DeviceTelemetry.hardwareCommand))
+        if (current.isLocal) {
+            val clocks = CpuClocks.local()
+            val fallback = if (!clocks.complete && toolbox.kind() != null) {
+                try {
+                    CpuClocks.fromDiagnostics(runOnTarget(current, CpuClocks.command))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    CpuClocks()
+                }
+            } else CpuClocks()
+            DeviceTelemetry.hardware(app, readLocalChipTemperature(), clocks.withFallback(fallback))
+        } else DeviceTelemetry.remoteHardware(app, runOnTarget(current, DeviceTelemetry.hardwareCommand))
     }
 
     suspend fun readLocalChipTemperature(): Float? = withContext(Dispatchers.IO) {
@@ -592,6 +606,9 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     private val removalLevels by lazy {
         loadRemovalLevels(getApplication<Application>())
     }
+    private val appDescriptions by lazy {
+        loadAppDescriptions(getApplication<Application>())
+    }
 
     fun loadInstalledApps() {
         if (loadingApps) return
@@ -641,10 +658,14 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             toolbox.run(command).output.lineSequence().mapNotNull { component.matchEntire(it.trim())?.groupValues?.get(1) }.toSet()
         }
         return packages.map { packageName ->
-            val label = visible[packageName]?.loadLabel(pm)?.toString()?.takeIf(String::isNotBlank) ?: packageName
+            val info = visible[packageName]
+            val label = info?.loadLabel(pm)?.toString()?.takeIf(String::isNotBlank) ?: packageName
             val risk = if (packageName == app.packageName) RemovalRisk.UNSAFE
                 else removalLevels[packageName] ?: RemovalRisk.UNLISTED
-            AppPackage(packageName, label, packageName in system, risk, packageName in launchable)
+            val description = appDescriptions[packageName] ?: info?.let {
+                runCatching { it.loadDescription(pm)?.toString()?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
+            }
+            AppPackage(packageName, label, packageName in system, risk, packageName in launchable, description)
         }.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
     }
 

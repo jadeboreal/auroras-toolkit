@@ -32,7 +32,13 @@ data class BatterySnapshot(
     val samsungUsage: Long?
 )
 
-data class HardwareSnapshot(val processor: ProcessorInfo?, val rows: List<Pair<String, String>>)
+data class HardwareSnapshot(
+    val processor: ProcessorInfo?,
+    val clocks: CpuClocks,
+    val availableCores: Int?,
+    val primaryAbi: String?,
+    val rows: List<Pair<String, String>>
+)
 
 data class Capacity(val available: Long?, val total: Long) {
     fun display(context: Context): String {
@@ -67,7 +73,7 @@ object DeviceTelemetry {
     val hardwareCommand = hardwareKeys.joinToString(" ") { key ->
         "printf '$key: '; getprop $key;"
     } + " printf 'cores: '; nproc; head -n 5 /proc/meminfo; dumpsys -t 3 SurfaceFlinger | grep -m 1 '^GLES:'; df -k /data; " +
-        ChipTemperature.command
+        CpuClocks.command + "; " + ChipTemperature.command
 
     fun battery(context: Context, diagnosticDump: String? = null): BatterySnapshot {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -184,20 +190,22 @@ object DeviceTelemetry {
             if (readTemperature) ChipTemperature.local() else null)
     }
 
-    fun hardware(context: Context, fallbackTemperature: Float? = null): HardwareSnapshot {
+    fun hardware(context: Context, temperature: Float?, clocks: CpuClocks): HardwareSnapshot {
         val reportedModel = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null
         val manufacturer = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else null
         val soc = listOfNotNull(manufacturer, reportedModel)
             .filter { it.isNotBlank() && !it.equals("unknown", true) }.joinToString(" ").ifBlank { Build.HARDWARE }
         val processor = ProcessorCatalog.identify(reportedModel, Build.BOARD, Build.HARDWARE)
         val readings = systemReadings(context, readTemperature = false)
-        return HardwareSnapshot(processor, listOf(
+        val cores = Runtime.getRuntime().availableProcessors()
+        val abis = Build.SUPPORTED_ABIS
+        return HardwareSnapshot(processor, clocks, cores, abis.firstOrNull(), listOf(
             "CPU" to (processor?.name ?: "not reported"),
             "SoC" to soc,
-            "SoC temperature" to temperatureText(fallbackTemperature),
+            "SoC temperature" to temperatureText(temperature),
             "GPU" to (gpuRenderer() ?: "not reported"),
-            "Available CPU cores" to Runtime.getRuntime().availableProcessors().toString(),
-            "CPU ABIs" to Build.SUPPORTED_ABIS.joinToString(),
+            "Available CPU cores" to cores.toString(),
+            "CPU ABIs" to abis.joinToString(),
             "RAM" to (readings.ram?.display(context) ?: "not reported"),
             "Internal storage" to (readings.storage?.display(context) ?: "not reported")
         ))
@@ -210,13 +218,16 @@ object DeviceTelemetry {
             .firstOrNull { it.size >= 6 && it.last() == "/data" }
         val soc = hardwareKeys.take(2).mapNotNull { values[it]?.takeIf(String::isNotBlank) }.joinToString(" ")
         val processor = ProcessorCatalog.identify(values["ro.soc.model"], values["ro.board.platform"])
-        return HardwareSnapshot(processor, listOf(
+        val cores = values["cores"]?.toIntOrNull()?.takeIf { it > 0 }
+        val abis = values["ro.product.cpu.abilist"].orEmpty()
+        return HardwareSnapshot(processor, CpuClocks.fromDiagnostics(output), cores,
+            abis.substringBefore(',').takeIf(String::isNotBlank), listOf(
             "CPU" to (processor?.name ?: "not reported"),
             "SoC" to soc.ifBlank { values["ro.board.platform"].orEmpty() }.ifBlank { "not reported" },
             "SoC temperature" to temperatureText(ChipTemperature.fromDiagnostics(output)),
             "GPU" to (values["GLES"]?.split(',')?.getOrNull(1)?.trim() ?: "not reported"),
-            "Available CPU cores" to values["cores"].orEmpty().ifBlank { "not reported" },
-            "CPU ABIs" to values["ro.product.cpu.abilist"].orEmpty().ifBlank { "not reported" },
+            "Available CPU cores" to (cores?.toString() ?: "not reported"),
+            "CPU ABIs" to abis.ifBlank { "not reported" },
             "RAM" to (capacity(kb(values["MemAvailable"]), kb(values["MemTotal"]))?.display(context) ?: "not reported"),
             "Internal storage" to (capacity(kb(storage?.get(3)), kb(storage?.get(1)))?.display(context) ?: "not reported")
         ))

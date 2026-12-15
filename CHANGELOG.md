@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.3-beta.4
+
+- Reworked the Device processor card. Cropped manufacturer artwork sits beside the chip name, available CPU cores, and primary ABI.
+- Added the CPU clock range and fastest sampled clock in GHz for this phone and authorized ADB targets that report those readings.
+- Added offline, expandable package descriptions from UAD Next Generation in Debloat & App Manager. Locally installed apps can also supply their own descriptions.
+- Extended the App Manager and App Launcher backgrounds behind Android’s status and navigation bars. Search, list, and uninstall controls stay within the usable screen area.
+- Kept the beta 1, beta 2, and beta 3 changelogs.
+
 ## v2.3-beta.3
 
 - Added **Settings → Credits** for Toolkit creator and maintainer jadeboreal and the projects used by Toolkit.

@@ -239,7 +239,7 @@ private fun CreditsCard() {
             Credit("Coil", "Coil contributors · image loading.", "https://github.com/coil-kt/coil", links::openUri)
             Credit("Shizuku", "RikkaApps and contributors · Android shell access.", "https://github.com/RikkaApps/Shizuku", links::openUri)
             Credit("scrcpy", "Genymobile and contributors · screen mirroring.", "https://github.com/Genymobile/scrcpy", links::openUri)
-            Credit("UAD Next Generation", "Universal Debloater Alliance and contributors · removal recommendations.", "https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation", links::openUri)
+            Credit("UAD Next Generation", "Universal Debloater Alliance and contributors · package descriptions and removal recommendations.", "https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation", links::openUri)
             Credit("adb and fastboot", "Android Open Source Project and lzhiyong’s Android SDK Tools build.", "https://github.com/lzhiyong/android-sdk-tools", links::openUri)
             Credit("Odin4", "Llucs and contributors · Samsung Download mode, with libusb, Crypto++ and LZ4.", "https://github.com/Llucs/odin4", links::openUri)
             Credit("Apktool", "iBotPeaches and contributors · APK build tooling.", "https://github.com/iBotPeaches/Apktool", links::openUri)

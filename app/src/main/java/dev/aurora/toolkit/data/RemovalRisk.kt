@@ -1,6 +1,7 @@
 package dev.aurora.toolkit.data
 
 import android.content.Context
+import org.json.JSONObject
 
 enum class RemovalRisk(val label: String) {
     RECOMMENDED("Recommended"),
@@ -21,4 +22,9 @@ internal fun loadRemovalLevels(context: Context): Map<String, RemovalRisk> {
             }
         }
     }
+}
+
+internal fun loadAppDescriptions(context: Context): Map<String, String> {
+    val data = context.assets.open("debloat/descriptions.json").bufferedReader().use { JSONObject(it.readText()) }
+    return data.keys().asSequence().associateWith { data.getString(it) }
 }

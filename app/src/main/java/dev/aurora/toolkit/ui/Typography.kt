@@ -5,6 +5,7 @@ import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -26,7 +27,8 @@ fun Text(
     overflow: TextOverflow = TextOverflow.Clip,
     maxLines: Int = Int.MAX_VALUE,
     style: TextStyle = LocalTextStyle.current,
-    preserveCase: Boolean = false
+    preserveCase: Boolean = false,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null
 ) {
     MaterialText(
         text = if (preserveCase) text else text.lowercase(Locale.ROOT),
@@ -39,6 +41,7 @@ fun Text(
         lineHeight = lineHeight,
         overflow = overflow,
         maxLines = maxLines,
-        style = style
+        style = style,
+        onTextLayout = onTextLayout
     )
 }

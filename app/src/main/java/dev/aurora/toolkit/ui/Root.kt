@@ -104,6 +104,13 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                    Text("• Moved cropped processor artwork to the left of the chip name, clock range, core count and architecture. The card shows the fastest clock at refresh when available.")
+                    Text("• Added expandable package descriptions from the debloat catalog and from Android when available.")
+                    Text("• App Manager and App Launcher fill the screen behind the system bars while keeping the controls clear of them.")
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Toolkit v2.3-beta.3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
                     Text("• Added Settings → Credits for jadeboreal and the projects Toolkit uses.")
                     Text("• Added Android-native adb, fastboot and odin4 for ARM64 phones on Android 11 or newer.")
                     Text("• Isolated tool storage by backend and fixed command failure reporting and temporary file cleanup.")
@@ -298,7 +305,10 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
                     }
                 )
             }
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val appsBackdrop = if (page == Page.APP_MANAGER || page == Page.APP_LAUNCHER) {
+                Modifier.background(MaterialTheme.colorScheme.background)
+            } else Modifier
+            Column(Modifier.fillMaxSize().then(appsBackdrop).safeDrawingPadding()) {
                 val duration = if (settings.animations) 260 else 0
                 if (settings.navPosition == NavPosition.TOP) {
                     AnimatedVisibility(
