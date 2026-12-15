@@ -4,16 +4,22 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val embeddedAdb = tasks.register<Sync>("prepareEmbeddedAdb") {
+    from("src/main/assets/native-tools/arm64-v8a/adb")
+    into(layout.buildDirectory.dir("generated/embeddedShizukuJni/arm64-v8a"))
+    rename { "libtoolkit_adb.so" }
+}
+
 android {
     namespace = "dev.aurora.toolkit"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.aurora.toolkit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "v2.3"
+        versionCode = 16
+        versionName = "v2.4-beta.1"
     }
 
     buildTypes {
@@ -23,12 +29,18 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     kotlinOptions {
-        jvmTarget = "17"
+        jvmTarget = "21"
+    }
+
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/embeddedShizukuJni").get().asFile)
+    packaging {
+        jniLibs.keepDebugSymbols.add("**/libtoolkit_adb.so")
+        jniLibs.useLegacyPackaging = true
     }
 
     buildFeatures {
@@ -48,6 +60,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation(project(":api"))
+    implementation(project(":provider"))
+    implementation(project(":server"))
 }
+
+tasks.named("preBuild").configure { dependsOn(embeddedAdb) }

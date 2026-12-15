@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.4-beta.1
+
+- Added a Shizuku tab for the built-in Shizuku Next service. It can start with wireless debugging, an authorized ADB computer, or root.
+- Added an opt-in watchdog and startup after boot for root and wireless sessions.
+
 ## v2.3
 
 - Added preset and custom hex accent colors in **Settings → Appearance** for Aurora, Windows Metro, and Material You. **Theme default** restores the theme’s original accent.

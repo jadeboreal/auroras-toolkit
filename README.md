@@ -21,7 +21,7 @@ The Automatic theme follows the website’s Halloween and Christmas calendar and
 
 ## Build and rebuild with Apktool
 
-Use JDK 17, Gradle 9.6.0, Android SDK Platform 35, Android Build Tools 36.0.0, and Apktool 3.0.3. Compile the Kotlin and Compose source with Gradle, then pass the unsigned APK to the Apktool rebuild script. Android Studio is optional.
+Use JDK 21, Gradle 9.6.0, Android SDK Platform 36, Android Build Tools 36.0.0, Android NDK 29.0.14206865, CMake 3.31 or newer, and Apktool 3.0.3. Compile the Kotlin and Compose source with Gradle, then pass the unsigned APK to the Apktool rebuild script. Android Studio is optional.
 
 ```sh
 gradle :app:assembleRelease

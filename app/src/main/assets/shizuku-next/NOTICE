@@ -1,0 +1,6 @@
+Includes core server, starter, and API modules from Shizuku Next.
+Shizuku Next builds on the work of rushiranpise, thedjchi, RikkaApps, and their contributors.
+Source: https://github.com/rushiranpise/Shizuku-Next/tree/e1a643ca2797274b84992378e3879629f6883b01
+API: https://github.com/rushiranpise/Shizuku-API/tree/1b11e52a0fcb4371b724ba81cdb3e46e0d1921c1
+Toolkit uses a dedicated provider and authorizes only its own app for the embedded service.
+Toolkit removed the automatic grant of WRITE_SECURE_SETTINGS on manager attach.

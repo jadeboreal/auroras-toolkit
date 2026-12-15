@@ -241,6 +241,7 @@ private fun CreditsCard() {
             Credit("Kotlin and coroutines", "JetBrains and contributors.", "https://kotlinlang.org/", links::openUri)
             Credit("Coil", "Coil contributors · image loading.", "https://github.com/coil-kt/coil", links::openUri)
             Credit("Shizuku", "RikkaApps and contributors · Android shell access.", "https://github.com/RikkaApps/Shizuku", links::openUri)
+            Credit("Shizuku Next", "rushiranpise, thedjchi, RikkaApps and contributors · embedded service and API.", "https://github.com/rushiranpise/Shizuku-Next", links::openUri)
             Credit("scrcpy", "Genymobile and contributors · screen mirroring.", "https://github.com/Genymobile/scrcpy", links::openUri)
             Credit("UAD Next Generation", "Universal Debloater Alliance and contributors · package descriptions and removal recommendations.", "https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation", links::openUri)
             Credit("adb and fastboot", "Android Open Source Project and lzhiyong’s Android SDK Tools build.", "https://github.com/lzhiyong/android-sdk-tools", links::openUri)

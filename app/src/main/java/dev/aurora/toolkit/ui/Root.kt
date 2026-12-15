@@ -66,6 +66,7 @@ import dev.aurora.toolkit.data.NavPosition
 enum class Page(val title: String, val emoji: String, val description: String, val tool: Boolean) {
     HOME("Home", "🏠", "Access and connected phones", false),
     DEVICE("Device", "🔍", "See hardware, root and Knox on the selected phone", true),
+    SHIZUKU("Shizuku", "◇", "Start and manage Toolkit’s built-in Shizuku service", true),
     BATTERY("Battery", "🔋", "See charge, health, cycles and temperature", true),
     APPS("Apps", "▦", "Open apps and review removal risk", true),
     IMEI("IMEI Check", "🪪", "Check FRP, iCloud lock, blacklist status and model via IMEI", true),
@@ -104,17 +105,22 @@ private fun ChangelogDialog(fullHistory: Boolean, onDismiss: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Toolkit $CURRENT_APP_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
-                    Text("• Added preset and custom hex accents for Aurora, Windows Metro, and Material You.")
-                    Text("• Improved tablet scrolling and tab layouts.")
-                    Text("• Redesigned the Home and launcher widgets. Settings now controls widget readings including SoC temperature, RAM, and storage.")
-                    Text("• Device shows cropped chip artwork, the CPU model, core count, architecture, and clocks in GHz when available. Hardware details can be copied.")
-                    Text("• App Manager and App Launcher fill the screen. App Manager adds expandable descriptions, quick search clearing, and a review of selected apps across filters.")
-                    Text("• Install supports APK, ATK, APKM, compatible APKS, and APK-only XAPK and ZIP bundles.")
-                    Text("• Added Credits and bundled Android-native ARM64 adb, fastboot, and odin4 for Android 11 or newer.")
-                    Text("• Root and Shizuku use separate tool directories. Reimport custom binaries and pair wireless ADB again when first using these directories.")
-                    Text("• Fixed command failure reporting and temporary file cleanup. Odin4 can validate firmware without flashing.")
+                    Text("• Added a built-in Shizuku Next service for Toolkit, with wireless, USB and root start options and a recovery watchdog.")
                 }
                 if (fullHistory) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Toolkit v2.3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
+                        Text("• Added preset and custom hex accents for Aurora, Windows Metro, and Material You.")
+                        Text("• Improved tablet scrolling and tab layouts.")
+                        Text("• Redesigned the Home and launcher widgets. Settings now controls widget readings including SoC temperature, RAM, and storage.")
+                        Text("• Device shows cropped chip artwork, the CPU model, core count, architecture, and clocks in GHz when available. Hardware details can be copied.")
+                        Text("• App Manager and App Launcher fill the screen. App Manager adds expandable descriptions, quick search clearing, and a review of selected apps across filters.")
+                        Text("• Install supports APK, ATK, APKM, compatible APKS, and APK-only XAPK and ZIP bundles.")
+                        Text("• Added Credits and bundled Android-native ARM64 adb, fastboot, and odin4 for Android 11 or newer.")
+                        Text("• Root and Shizuku use separate tool directories. Reimport custom binaries and pair wireless ADB again when first using these directories.")
+                        Text("• Fixed command failure reporting and temporary file cleanup. Odin4 can validate firmware without flashing.")
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Toolkit v2.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LocalPalette.current.link)
@@ -281,7 +287,7 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
                         Text(
                             "To use most features (such as flashing Samsung firmware, running adb/shell commands, and installing APKs), please:\n\n" +
                             "1. Check built-in tools and import overrides under Settings → Binaries.\n" +
-                            "2. Have Root or Shizuku access granted."
+                            "2. Start the service on the Shizuku tab or grant Toolkit root access."
                         )
                     },
                     confirmButton = {
@@ -313,6 +319,7 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
                         Page.HOME -> HomePage(vm) { page = it }
                         Page.DEVICE -> DevicePage(vm) { openApps(Page.DEVICE, Page.APP_MANAGER) }
                         Page.BATTERY -> BatteryPage(vm)
+                        Page.SHIZUKU -> ShizukuPage()
                         Page.APPS -> AppsPage(vm) { openApps(Page.APPS, it) }
                         Page.IMEI -> ImeiPage(vm)
                         Page.FLASH -> FlashPage(vm)
@@ -346,7 +353,7 @@ private fun TopNav(current: Page, style: NavStyle, layout: NavLayout, modifier: 
     val navShape = shape()
     val holo = LocalThemeName.current == ThemeName.HOLO
     val compact = layout == NavLayout.COMPACT
-    val compactPages = listOf(Page.HOME, Page.DEVICE, Page.BATTERY, Page.APPS, Page.SETTINGS)
+    val compactPages = listOf(Page.HOME, Page.DEVICE, Page.BATTERY, Page.APPS, Page.SHIZUKU, Page.SETTINGS)
     val tabs: List<Page?> = if (compact) compactPages + listOf(null) else Page.entries.filter { it.inTabs }
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
     val labelStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp)

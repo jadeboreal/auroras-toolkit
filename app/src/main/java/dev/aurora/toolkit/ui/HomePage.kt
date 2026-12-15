@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,18 +34,18 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
 
     val shizukuText = when (shizuku) {
-        ShizukuState.MISSING -> "Shizuku not installed"
+        ShizukuState.MISSING -> "Shizuku stopped"
         ShizukuState.NOT_RUNNING -> "Shizuku not running"
         ShizukuState.NEEDS_PERMISSION -> "Shizuku permission needed"
         ShizukuState.GRANTED -> "Shizuku granted"
     }
     val shizukuTone = when (shizuku) {
-        ShizukuState.MISSING -> Tone.BAD
+        ShizukuState.MISSING -> Tone.NEUTRAL
         ShizukuState.NOT_RUNNING, ShizukuState.NEEDS_PERMISSION -> Tone.WARN
         ShizukuState.GRANTED -> Tone.GOOD
     }
     val shizukuButton = when (shizuku) {
-        ShizukuState.MISSING -> "Get Shizuku"
+        ShizukuState.MISSING -> "Set up"
         ShizukuState.NOT_RUNNING -> "Open Shizuku"
         ShizukuState.NEEDS_PERMISSION -> "Request"
         ShizukuState.GRANTED -> "Refresh"
@@ -65,8 +63,7 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
 
     fun onShizukuClick() {
         when (shizuku) {
-            ShizukuState.MISSING ->
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
+            ShizukuState.MISSING -> navigate(Page.SHIZUKU)
             ShizukuState.NOT_RUNNING ->
                 context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)?.let { context.startActivity(it) }
             ShizukuState.NEEDS_PERMISSION -> vm.access.requestShizuku()
@@ -85,6 +82,7 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
                 StatusBadge(shizukuText, shizukuTone)
                 SiteButton(shizukuButton, ::onShizukuClick)
             }
+            if (shizuku != ShizukuState.MISSING) SiteButton("Built-in Shizuku", { navigate(Page.SHIZUKU) })
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -98,7 +96,7 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
                 tone = if (backend == null) Tone.WARN else Tone.GOOD
             )
             if (settings.showDescriptions) {
-                Muted("Shizuku has to be started first (wireless debugging or root). If the permission prompt never shows, allow this app inside Shizuku.")
+                Muted("Start the built-in service from the Shizuku tab, or grant Toolkit access through the standalone Shizuku app.")
             }
         }
 

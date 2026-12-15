@@ -14,3 +14,8 @@ dependencyResolutionManagement {
 }
 rootProject.name = "AuroraToolkit"
 include(":app")
+
+for (module in listOf("common", "server", "starter", "aidl", "api", "provider", "rish", "shared", "server-shared")) {
+    include(":$module")
+    project(":$module").projectDir = file("shizuku-next/$module")
+}

@@ -1,0 +1,4 @@
+[libraries]
+hidden-compat = "dev.rikka.hidden:compat:4.4.0"
+hidden-stub = "dev.rikka.hidden:stub:4.4.0"
+refine-runtime = "dev.rikka.tools.refine:runtime:4.4.0"
