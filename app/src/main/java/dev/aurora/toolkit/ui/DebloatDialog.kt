@@ -62,7 +62,6 @@ fun AppsPage(vm: ToolkitViewModel, open: (Page) -> Unit) {
 fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val confirm = rememberConfirmState()
     var showLog by remember { mutableStateOf(false) }
     val target = vm.target
     var search by rememberSaveable { mutableStateOf("") }
@@ -70,9 +69,14 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
     var riskFilter by rememberSaveable { mutableStateOf<RemovalRisk?>(null) }
     var selected by remember(target) { mutableStateOf(emptySet<String>()) }
     var reviewingSelection by remember(target) { mutableStateOf(false) }
+    var packsOpen by rememberSaveable { mutableStateOf(false) }
+    var confirmPackages by remember(target) { mutableStateOf(emptyList<String>()) }
     val appListState = rememberLazyListState()
     val reviewListState = rememberLazyListState()
-    val apps = vm.installedApps
+    val appsReady = vm.installedAppsTarget == target && !vm.loadingApps
+    val apps = if (vm.installedAppsTarget == target) vm.installedApps else emptyList()
+    val selectedApps = remember(apps, selected) { apps.filter { it.packageName in selected } }
+    val canSelect = appsReady && !vm.debloatRunning
 
     LaunchedEffect(apps) {
         selected = selected intersect apps.mapTo(mutableSetOf()) { it.packageName }
@@ -90,7 +94,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
             matchesText && matchesType && (!launcherOnly || app.launchable) && (riskFilter == null || app.removalRisk == riskFilter)
         }
     }
-    val shownApps = if (reviewingSelection) apps.filter { it.packageName in selected } else filtered
+    val shownApps = if (reviewingSelection) selectedApps else filtered
 
     val categoryPackages = remember(filtered) { filtered.mapTo(mutableSetOf()) { it.packageName } }
     val categorySelected = categoryPackages.isNotEmpty() && selected.containsAll(categoryPackages)
@@ -152,11 +156,17 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                         }
                         if (!launcherOnly) {
                             SiteButton(
+                                "Debloat packs",
+                                { packsOpen = true },
+                                enabled = apps.isNotEmpty() && canSelect,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            SiteButton(
                                 if (categorySelected) "Clear this category" else "Select all apps in this category",
                                 onClick = {
                                     selected = if (categorySelected) selected - categoryPackages else selected + categoryPackages
                                 },
-                                enabled = categoryPackages.isNotEmpty() && !vm.loadingApps && !vm.debloatRunning,
+                                enabled = categoryPackages.isNotEmpty() && canSelect,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -203,7 +213,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                                 onCheckedChange = { checked ->
                                     selected = if (checked) selected + app.packageName else selected - app.packageName
                                 },
-                                enabled = !vm.debloatRunning,
+                                enabled = canSelect,
                                 modifier = Modifier.semantics { contentDescription = "Select ${app.label}" }
                             )
                         }
@@ -232,22 +242,39 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                 }
                 SiteButton(
                     text = if (vm.debloatRunning) "Uninstalling…" else "Uninstall selected (${selected.size})",
-                    onClick = {
-                        val packages = selected.toList()
-                        confirm.ask(settings.confirmDangerous || packages.size > 1, "Uninstall ${packages.size} apps?",
-                            "The selected apps will be removed for the current user on ${target.label}.",
-                            "Uninstall") {
-                            if (vm.target == target) vm.uninstallApps(packages)
-                        }
-                    },
-                    enabled = selected.isNotEmpty() && !vm.debloatRunning && !vm.loadingApps,
+                    onClick = { confirmPackages = selectedApps.map { it.packageName } },
+                    enabled = selectedApps.isNotEmpty() && canSelect,
                     danger = true,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
     }
-    ConfirmHost(confirm)
+    if (packsOpen && !launcherOnly) {
+        DebloatPackDialog(
+            apps = apps,
+            enabled = canSelect,
+            onDismiss = { packsOpen = false },
+            onSelect = { matches ->
+                selected = selected + matches.map { it.packageName }
+                reviewingSelection = true
+                packsOpen = false
+            }
+        )
+    }
+    if (confirmPackages.isNotEmpty() && !launcherOnly) {
+        val reviewed = apps.filter { it.packageName in confirmPackages }
+        DebloatReviewDialog(
+            apps = reviewed,
+            target = target.label,
+            enabled = canSelect && reviewed.size == confirmPackages.size,
+            onDismiss = { confirmPackages = emptyList() },
+            onConfirm = {
+                if (vm.target == target) vm.uninstallApps(confirmPackages)
+                confirmPackages = emptyList()
+            }
+        )
+    }
     if (showLog) {
         AlertDialog(
             onDismissRequest = { showLog = false },

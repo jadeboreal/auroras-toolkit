@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5
+
+- Added **Search APK online** to Install. Search the web or F-Droid by app name or package ID, then select the downloaded file in Toolkit.
+- Added **Debloat packs** to Debloat & App Manager. Build a selection of installed apps by removal level, manufacturer, or package category. Packs include Recommended, Advanced, and Expert ratings and open the selection for review.
+- Added an uninstall confirmation in App Manager that lists the selected apps, package IDs, and removal ratings before removing them.
+- Added two hidden games, **Signal Sweep** and **Signal Memory**, in the Settings changelog.
+
 ## v2.4
 
 - Added a Shizuku tab with the built-in Shizuku Next service, an opt-in watchdog, and startup after boot for supported root and wireless sessions. Start it with wireless debugging, an authorized ADB computer, or root.

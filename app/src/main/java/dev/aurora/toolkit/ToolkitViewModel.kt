@@ -48,7 +48,8 @@ import dev.aurora.toolkit.core.quote
 import dev.aurora.toolkit.data.AppSettings
 import dev.aurora.toolkit.data.Keys
 import dev.aurora.toolkit.data.RemovalRisk
-import dev.aurora.toolkit.data.loadRemovalLevels
+import dev.aurora.toolkit.data.PackageCategory
+import dev.aurora.toolkit.data.loadPackageRatings
 import dev.aurora.toolkit.data.loadAppDescriptions
 import dev.aurora.toolkit.data.SettingsStore
 import kotlinx.coroutines.CancellationException
@@ -92,7 +93,8 @@ data class AppPackage(
     val isSystem: Boolean,
     val removalRisk: RemovalRisk,
     val launchable: Boolean,
-    val description: String?
+    val description: String?,
+    val category: PackageCategory?
 )
 
 fun SnapshotStateList<String>.push(line: String, cap: Int = 3000) {
@@ -603,14 +605,16 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
 
     var installedApps by mutableStateOf<List<AppPackage>>(emptyList())
         private set
+    var installedAppsTarget by mutableStateOf<Target?>(null)
+        private set
     var loadingApps by mutableStateOf(false)
         private set
     var debloatRunning by mutableStateOf(false)
         private set
     val debloatLog = mutableStateListOf<String>()
 
-    private val removalLevels by lazy {
-        loadRemovalLevels(getApplication<Application>())
+    private val packageRatings by lazy {
+        loadPackageRatings(getApplication<Application>())
     }
     private val appDescriptions by lazy {
         loadAppDescriptions(getApplication<Application>())
@@ -623,12 +627,16 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try {
                 val apps = withContext(Dispatchers.IO) { readInstalledApps(current) }
-                if (current == target) installedApps = apps
+                if (current == target) {
+                    installedApps = apps
+                    installedAppsTarget = current
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (current == target) {
                     installedApps = emptyList()
+                    installedAppsTarget = null
                     debloatLog.push("Error loading apps: ${error.message}")
                 }
             } finally {
@@ -666,17 +674,20 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         return packages.map { packageName ->
             val info = visible[packageName]
             val label = info?.loadLabel(pm)?.toString()?.takeIf(String::isNotBlank) ?: packageName
+            val rating = packageRatings[packageName]
             val risk = if (packageName == app.packageName) RemovalRisk.UNSAFE
-                else removalLevels[packageName] ?: RemovalRisk.UNLISTED
+                else rating?.risk ?: RemovalRisk.UNLISTED
             val description = appDescriptions[packageName] ?: info?.let {
                 runCatching { it.loadDescription(pm)?.toString()?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
             }
-            AppPackage(packageName, label, packageName in system, risk, packageName in launchable, description)
+            AppPackage(packageName, label, packageName in system, risk, packageName in launchable, description, rating?.category)
         }.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
     }
 
     fun uninstallApps(packages: List<String>) {
-        if (debloatRunning || packages.isEmpty()) return
+        if (debloatRunning || loadingApps || installedAppsTarget != target || packages.isEmpty()) return
+        val installed = installedApps.mapTo(mutableSetOf()) { it.packageName }
+        if (!installed.containsAll(packages)) return
         debloatRunning = true
         val currentTarget = target
         viewModelScope.launch {

@@ -11,14 +11,25 @@ enum class RemovalRisk(val label: String) {
     UNLISTED("Unlisted")
 }
 
-internal fun loadRemovalLevels(context: Context): Map<String, RemovalRisk> {
-    val byName = RemovalRisk.entries.associateBy { it.label }
+enum class PackageCategory(val catalogName: String, val label: String) {
+    OEM("Oem", "Manufacturer"),
+    GOOGLE("Google", "Google"),
+    AOSP("Aosp", "Android (AOSP)"),
+    CARRIER("Carrier", "Carrier"),
+    MISC("Misc", "Miscellaneous")
+}
+
+internal data class PackageRating(val risk: RemovalRisk, val category: PackageCategory?)
+
+internal fun loadPackageRatings(context: Context): Map<String, PackageRating> {
+    val risks = RemovalRisk.entries.associateBy { it.label }
+    val categories = PackageCategory.entries.associateBy { it.catalogName }
     return context.assets.open("debloat/removal-levels.tsv").bufferedReader().useLines { lines ->
         buildMap {
             lines.forEach { line ->
-                val packageName = line.substringBefore('\t')
-                val risk = byName[line.substringAfter('\t')]
-                if (risk != null) put(packageName, risk)
+                val fields = line.split('\t', limit = 3)
+                val risk = risks[fields.getOrNull(1)] ?: return@forEach
+                put(fields[0], PackageRating(risk, categories[fields.getOrNull(2)]))
             }
         }
     }

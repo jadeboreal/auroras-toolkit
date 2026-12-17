@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,6 +94,8 @@ const val CURRENT_APP_VERSION = BuildConfig.VERSION_NAME
 fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var changelogCloses by rememberSaveable { mutableIntStateOf(0) }
+    var arcadeOpen by rememberSaveable { mutableStateOf(false) }
     var appsBack by rememberSaveable { mutableStateOf(Page.APPS) }
     fun openApps(from: Page, destination: Page) {
         appsBack = from
@@ -138,9 +141,17 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
                 ChangelogDialog(
                     fullHistory = vm.showFullChangelog,
                     channel = settings.updateChannel,
-                    onDismiss = { vm.dismissChangelog(CURRENT_APP_VERSION) }
+                    onDismiss = {
+                        val wasHistory = vm.showFullChangelog
+                        vm.dismissChangelog(CURRENT_APP_VERSION)
+                        if (wasHistory && ++changelogCloses == 5) {
+                            changelogCloses = 0
+                            arcadeOpen = true
+                        }
+                    }
                 )
             }
+            if (arcadeOpen) ChangelogArcade { arcadeOpen = false }
             if (settings.firstRun) {
                 AlertDialog(
                     onDismissRequest = vm::dismissFirstRun,
