@@ -2,7 +2,7 @@
 
 Android app built with Kotlin and Jetpack Compose that uses Shizuku or root to manage phones.
 
-See the [changelog](CHANGELOG.md) for release notes.
+See the [changelog](CHANGELOG.md) for stable releases and the [beta changelog](CHANGELOG-BETA.md) for prerelease history.
 
 The Automatic theme follows the website’s Halloween and Christmas calendar and uses Aurora between holidays. Choose a fixed theme in **Settings → Appearance**.
 

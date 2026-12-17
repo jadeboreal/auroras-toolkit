@@ -5,9 +5,19 @@ plugins {
 }
 
 val embeddedAdb = tasks.register<Sync>("prepareEmbeddedAdb") {
-    from("src/main/assets/native-tools/arm64-v8a/adb")
-    into(layout.buildDirectory.dir("generated/embeddedShizukuJni/arm64-v8a"))
-    rename { "libtoolkit_adb.so" }
+    into(layout.buildDirectory.dir("generated/embeddedShizukuJni"))
+    for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")) {
+        from("src/main/assets/native-tools/$abi/adb") {
+            into(abi)
+            rename { "libtoolkit_adb.so" }
+        }
+    }
+}
+
+val changelogAssetsDir = layout.buildDirectory.dir("generated/changelogAssets")
+val changelogAssets = tasks.register<Sync>("prepareChangelogAssets") {
+    from(rootProject.files("CHANGELOG.md", "CHANGELOG-BETA.md"))
+    into(changelogAssetsDir)
 }
 
 android {
@@ -18,8 +28,8 @@ android {
         applicationId = "dev.aurora.toolkit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "v2.4-beta.1"
+        versionCode = 22
+        versionName = "v2.4"
     }
 
     buildTypes {
@@ -37,6 +47,7 @@ android {
         jvmTarget = "21"
     }
 
+    sourceSets.getByName("main").assets.srcDir(changelogAssetsDir.get().asFile)
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/embeddedShizukuJni").get().asFile)
     packaging {
         jniLibs.keepDebugSymbols.add("**/libtoolkit_adb.so")
@@ -50,6 +61,9 @@ android {
 }
 
 dependencies {
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
@@ -65,4 +79,4 @@ dependencies {
     implementation(project(":server"))
 }
 
-tasks.named("preBuild").configure { dependsOn(embeddedAdb) }
+tasks.named("preBuild").configure { dependsOn(embeddedAdb, changelogAssets) }

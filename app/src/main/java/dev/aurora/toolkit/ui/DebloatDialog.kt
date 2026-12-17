@@ -1,6 +1,5 @@
 package dev.aurora.toolkit.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,8 +96,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
     val categorySelected = categoryPackages.isNotEmpty() && selected.containsAll(categoryPackages)
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .imePadding().padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -106,11 +104,17 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                 Text(if (launcherOnly) "App Launcher" else "Debloat & App Manager", style = MaterialTheme.typography.titleLarge)
                 Text(target.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
             }
-            SiteButton("Close", onDismiss)
+            CloseButton(onDismiss)
         }
+        val listState = if (reviewingSelection) reviewListState else appListState
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            state = if (reviewingSelection) reviewListState else appListState,
+            Modifier.weight(1f).fillMaxWidth().fadeScrollEdges(
+                fromStart = {
+                    if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat()
+                },
+                fromEnd = { if (listState.canScrollForward) Float.MAX_VALUE else 0f }
+            ),
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             item {
@@ -249,7 +253,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
             onDismissRequest = { showLog = false },
             title = { Text("App Manager log") },
             text = { LogView(vm.debloatLog, settings.terminalFontSize, maxHeight = 240.dp) },
-            confirmButton = { SiteButton("Close", { showLog = false }) }
+            confirmButton = { CloseButton { showLog = false } }
         )
     }
 }

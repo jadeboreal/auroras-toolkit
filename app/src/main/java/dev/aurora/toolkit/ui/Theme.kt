@@ -25,6 +25,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import dev.aurora.toolkit.core.GalaxyFonts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
@@ -32,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -74,15 +80,6 @@ fun paletteFor(theme: ThemeName): Palette = when (theme) {
     )
     ThemeName.CHRISTMAS -> Palette(
         Color(0xFF18332C), Color(0xFF28493E), Color(0xFF2C5543), Color(0xFFA7E4C2), Color(0xFFCA6874)
-    )
-    ThemeName.BLUE -> Palette(
-        Color(0x335D94C2), Color(0x33569CD6), Color(0x804A8AC7), Color(0xFF8EC5FF), Color(0x4D5D94C2)
-    )
-    ThemeName.NAVY -> Palette(
-        Color(92, 112, 214, 41), Color(123, 143, 237, 41), Color(0x804052B5), Color(0xFFB6C0FF), Color(92, 112, 214, 87)
-    )
-    ThemeName.NORD -> Palette(
-        Color(59, 66, 82, 89), Color(67, 76, 94, 110), Color(0x80434C5E), Color(0xFFA8D5DF), Color(136, 192, 208, 66)
     )
     ThemeName.METRO -> Palette(
         Color(0xFF20232A), Color(0xFF293648), Color(0xFF224FCC), Color(0xFF91B5FF), Color(0xFF2E63F0)
@@ -136,7 +133,12 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         ThemeName.METRO, ThemeName.HOLO -> 0.dp
         else -> settings.roundness.dp
     }
-    val family = when (settings.appFont) {
+    val galaxyFont by produceState<android.graphics.Typeface?>(null, context, settings.galaxyAppFont) {
+        value = settings.galaxyAppFont?.let { packageName ->
+            withContext(Dispatchers.IO) { GalaxyFonts.typeface(context, packageName) }
+        }
+    }
+    val family = galaxyFont?.let { FontFamily(it) } ?: when (settings.appFont) {
         AppFont.DEFAULT -> null
         AppFont.SANS -> FontFamily.SansSerif
         AppFont.CONDENSED -> androidx.compose.runtime.remember {
@@ -305,7 +307,7 @@ fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Uni
     val selectedWallpaper = remember(settings.wallpaperUri) { wallpaperModel(settings.wallpaperUri) }
     val theme = LocalThemeName.current
     val defaultWallpaper = when (theme) {
-        ThemeName.AURORA, ThemeName.BLUE, ThemeName.NAVY, ThemeName.NORD -> true
+        ThemeName.AURORA -> true
         else -> false
     }
     val wallpaper = selectedWallpaper ?: dev.aurora.toolkit.R.drawable.background.takeIf { defaultWallpaper }
@@ -322,7 +324,8 @@ fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Uni
     }
     val modifier = if (wallpaper == null && backdrop != null) Modifier.background(background).background(backdrop)
         else Modifier.background(background)
-    Box(Modifier.fillMaxSize().then(modifier)) {
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    Box(Modifier.fillMaxSize().then(modifier).onSizeChanged { viewport = it }) {
         if (wallpaper != null) {
             val blur = settings.wallpaperBlur.dp
             val dim = settings.wallpaperDim
@@ -334,6 +337,8 @@ fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Uni
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
         }
-        content()
+        CompositionLocalProvider(LocalWallpaperScene provides WallpaperScene(wallpaper, viewport, settings.wallpaperDim, backdrop)) {
+            content()
+        }
     }
 }

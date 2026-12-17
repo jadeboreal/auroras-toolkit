@@ -177,12 +177,17 @@ fun BatteryPage(vm: ToolkitViewModel) {
                 InfoRow("Condition", snapshot.condition ?: "Not reported")
                 InfoRow("Estimated capacity retained", snapshot.healthPercent?.let { "$it%" } ?: "Not reported")
                 InfoRow("Charge cycles", snapshot.cycles?.toString() ?: "Not reported")
-                if (snapshot.cycles == null) snapshot.samsungUsage?.let { InfoRow("Samsung usage counter", it.toString()) }
+                snapshot.samsungUsage?.let { InfoRow("Samsung usage counter", it.toString()) }
                 InfoRow("Full charge capacity", snapshot.fullMicroAh?.let { "${it / 1000} mAh" } ?: "not reported", preserveCase = true)
-                InfoRow("Design capacity", snapshot.designMicroAh?.let { "${it / 1000} mAh" } ?: "not reported", preserveCase = true)
+                InfoRow("Design capacity", snapshot.designMicroAh?.let { "${it / 1000} mAh" } ?: "Not reported", preserveCase = true)
+                snapshot.referenceCapacityMicroAh?.let {
+                    InfoRow("Reference capacity", "${it / 1000} mAh", preserveCase = true)
+                }
                 InfoRow("Battery chemistry", snapshot.technology ?: "Not reported")
                 snapshot.healthSource?.let { InfoRow("Health reading from", it) }
-                Muted("Readings checked through ${snapshot.diagnostics}.")
+                if (backend != null && (snapshot.healthPercent == null || snapshot.cycles == null || snapshot.designMicroAh == null)) {
+                    Muted("Cycle count and design capacity depend on what the phone reports.")
+                }
                 if (target.isLocal && backend == null && (snapshot.healthPercent == null || snapshot.cycles == null)) {
                     Muted("Grant Shizuku or root on Home to check additional battery diagnostics, then refresh.")
                 }

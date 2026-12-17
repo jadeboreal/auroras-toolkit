@@ -7,6 +7,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -14,6 +19,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class ToolkitUpdates {
+    public static final String UPDATER_VERSION = "v1.6";
     private static final String RELEASES_API = "https://api.github.com/repositories/1429091004/releases";
     private static final Pattern VERSION = Pattern.compile(
             "(?i)^(?:release[._-])?([vb])?(\\d+)(?:\\.(\\d+)(?:\\.(\\d+))?)?(?:[-.]?(beta|b)[.-]?(\\d+))?$");
@@ -39,24 +45,34 @@ public final class ToolkitUpdates {
     }
 
     private static JSONArray readReleases() throws IOException, JSONException {
-        HttpURLConnection connection = openConnection(new URL(RELEASES_API + "?per_page=50"));
-        try {
-            connection.setRequestProperty("Accept", "application/vnd.github+json");
-            int status = connection.getResponseCode();
-            if (status != HttpURLConnection.HTTP_OK) throw new IOException("GitHub returned HTTP " + status);
-            try (InputStream input = connection.getInputStream()) {
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                byte[] buffer = new byte[8192];
-                int size;
-                while ((size = input.read(buffer)) != -1) {
-                    if (output.size() + size > 4 * 1024 * 1024) throw new IOException("Release list is too large");
-                    output.write(buffer, 0, size);
+        JSONArray releases = new JSONArray();
+        boolean hasNext;
+        int page = 1;
+        do {
+            HttpURLConnection connection = openConnection(new URL(RELEASES_API + "?per_page=100&page=" + page));
+            try {
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                int status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) throw new IOException("GitHub returned HTTP " + status);
+                try (InputStream input = connection.getInputStream()) {
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    int size;
+                    while ((size = input.read(buffer)) != -1) {
+                        if (output.size() + size > 4 * 1024 * 1024) throw new IOException("Release list is too large");
+                        output.write(buffer, 0, size);
+                    }
+                    JSONArray batch = new JSONArray(new String(output.toByteArray(), StandardCharsets.UTF_8));
+                    for (int i = 0; i < batch.length(); i++) releases.put(batch.get(i));
                 }
-                return new JSONArray(new String(output.toByteArray(), StandardCharsets.UTF_8));
+                String links = connection.getHeaderField("Link");
+                hasNext = links != null && links.contains("rel=\"next\"");
+            } finally {
+                connection.disconnect();
             }
-        } finally {
-            connection.disconnect();
-        }
+            page++;
+        } while (hasNext);
+        return releases;
     }
 
     static HttpURLConnection openConnection(URL url) throws IOException {
@@ -67,44 +83,81 @@ public final class ToolkitUpdates {
         return connection;
     }
 
+    public static final class Release {
+        private final Version version;
+        public final String versionName;
+        public final String downloadUrl;
+
+        private Release(Version version, String downloadUrl) {
+            this.version = version;
+            this.versionName = version.toString();
+            this.downloadUrl = downloadUrl;
+        }
+    }
+
+    public static List<Release> downgrades(String currentVersion) throws IOException {
+        try {
+            return olderV2Releases(readReleases(), currentVersion);
+        } catch (JSONException error) {
+            throw new IOException("Could not read GitHub’s release list", error);
+        }
+    }
+
+    static List<Release> olderV2Releases(JSONArray releases, String currentVersion) {
+        Version installed = installedVersion(currentVersion);
+        List<Release> older = new ArrayList<>();
+        for (Release release : updateFiles(releases)) {
+            if (release.version.major == 2 && release.version.compareTo(installed) < 0) older.add(release);
+        }
+        return older;
+    }
+
     static Result latestUpdate(JSONArray releases, boolean beta, String currentVersion) {
+        Version installed = installedVersion(currentVersion);
+        String channel = beta ? "beta" : "stable";
+        for (Release release : updateFiles(releases)) {
+            Version version = release.version;
+            if (version.beta != beta) continue;
+            int comparison = version.compareTo(installed);
+            if (comparison == 0) return new Result("You already have the latest " + channel + " version (" + version + ").", null);
+            if (comparison < 0) return new Result("GitHub’s latest " + channel + " version (" + version + ") is older than this build.", null);
+            return new Result("Found " + version + ". Preparing the update…", release.downloadUrl);
+        }
+        return new Result("No .atk file found on the " + channel + " channel.", null);
+    }
+
+    private static Version installedVersion(String currentVersion) {
         Version installed = Version.parse(currentVersion);
         if (installed == null) throw new IllegalArgumentException("Invalid installed version");
-        Version best = null;
-        String bestUrl = null;
+        return installed;
+    }
+
+    private static List<Release> updateFiles(JSONArray releases) {
+        TreeMap<Version, Release> files = new TreeMap<>(Collections.reverseOrder());
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.optJSONObject(i);
             if (release == null || release.optBoolean("draft")) continue;
             boolean prerelease = release.optBoolean("prerelease");
-            if (prerelease && !beta) continue;
             Version releaseVersion = Version.parse(release.optString("name"));
             if (releaseVersion == null) releaseVersion = Version.parse(release.optString("tag_name"));
             JSONArray assets = release.optJSONArray("assets");
             if (assets == null) continue;
             for (int j = 0; j < assets.length(); j++) {
                 JSONObject asset = assets.optJSONObject(j);
-                if (asset == null) continue;
+                if (asset == null || !"uploaded".equals(asset.optString("state", "uploaded"))) continue;
                 String name = asset.optString("name");
                 String url = asset.optString("browser_download_url");
-                if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".atk") || !isReleaseApk(url)) continue;
+                if (!name.toLowerCase(Locale.ROOT).endsWith(".atk") || !isReleaseApk(url)) continue;
                 Version version = Version.parse(name.substring(0, name.length() - 4));
                 if (version == null) version = releaseVersion;
-                if (version == null || (version.beta || prerelease) != beta) continue;
+                if (version == null) continue;
                 if (prerelease && !version.beta) {
                     version = new Version(version.major, version.minor, version.patch, true, 0);
                 }
-                if (best == null || version.compareTo(best) > 0) {
-                    best = version;
-                    bestUrl = url;
-                }
+                files.putIfAbsent(version, new Release(version, url));
             }
         }
-        String channel = beta ? "beta" : "stable";
-        if (best == null) return new Result("No .atk file found on the " + channel + " channel.", null);
-        int comparison = best.compareTo(installed);
-        if (comparison == 0) return new Result("You already have the latest " + channel + " version (" + best + ").", null);
-        if (comparison < 0) return new Result("GitHub’s latest " + channel + " version (" + best + ") is older than this build.", null);
-        return new Result("Found " + best + ". Preparing the update…", bestUrl);
+        return new ArrayList<>(files.values());
     }
 
     static boolean isReleaseApk(String url) {
@@ -114,7 +167,7 @@ public final class ToolkitUpdates {
             return "https".equalsIgnoreCase(uri.getScheme()) && "github.com".equalsIgnoreCase(uri.getHost())
                     && uri.getPort() == -1 && uri.getUserInfo() == null && uri.getRawQuery() == null
                     && uri.getRawFragment() == null && path != null
-                    && path.toLowerCase(java.util.Locale.ROOT).matches("/[^/]+/[^/]+/releases/download/[^/]+/[^/]+\\.atk");
+                    && path.toLowerCase(Locale.ROOT).matches("/[^/]+/[^/]+/releases/download/[^/]+/[^/]+\\.atk");
         } catch (IllegalArgumentException error) {
             return false;
         }

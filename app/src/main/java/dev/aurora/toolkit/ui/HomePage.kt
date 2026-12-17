@@ -108,7 +108,10 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
         } else {
             tools.forEach { page ->
                 GlassCard(onClick = { navigate(page) }) {
-                    Text("${page.emoji}  ${page.title}", style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        TabIcon(page, MaterialTheme.colorScheme.onSurface, 21.dp)
+                        Text(page.title, style = MaterialTheme.typography.titleMedium)
+                    }
                     if (settings.showDescriptions) Muted(page.description)
                 }
             }
@@ -129,7 +132,7 @@ private fun MetroToolTiles(tools: List<Page>, navigate: (Page) -> Unit) {
                             .clickable(role = Role.Button) { navigate(page) }.padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(page.emoji, style = MaterialTheme.typography.headlineSmall)
+                        TabIcon(page, Color.White, 25.dp)
                         Text(page.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
                     }
                 }

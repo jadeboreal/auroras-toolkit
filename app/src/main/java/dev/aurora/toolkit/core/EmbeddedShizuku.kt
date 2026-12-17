@@ -68,7 +68,7 @@ class EmbeddedShizukuProvider : ShizukuProvider() {
     }
 }
 
-enum class EmbeddedStart(val label: String) { WIRELESS("Wireless debugging"), ROOT("Root"), USB("USB debugging") }
+enum class EmbeddedStart(val label: String) { WIRELESS("Wireless debugging"), ROOT("Root"), USB("USB debugging"), LOCAL_ADB("Authorized local ADB") }
 
 object EmbeddedShizuku {
     private val operation = Mutex()
@@ -101,22 +101,44 @@ object EmbeddedShizuku {
     private fun launchCommand(context: Context): String {
         val apk = quote(context.applicationInfo.sourceDir)
         val library = quote(context.applicationInfo.nativeLibraryDir)
-        return "CLASSPATH=$apk nohup /system/bin/app_process -Dshizuku.library.path=$library " +
-            "/system/bin --nice-name=toolkit_shizuku rikka.shizuku.server.ShizukuService " +
-            "</dev/null >/dev/null 2>&1 &"
+        val vmArgs = if (android.os.Build.VERSION.SDK_INT >= 28) "-XjdwpProvider:none" else ""
+        return """
+            umask 077
+            log=$(mktemp /data/local/tmp/toolkit-shizuku.XXXXXX) || exit 1
+            CLASSPATH=$apk nohup /system/bin/app_process -Djava.class.path=$apk -Dshizuku.library.path=$library ${vmArgs} \
+                -Xcompiler-option --debuggable -Xcompiler-option --compiler-filter=speed \
+                /system/bin --nice-name=toolkit_shizuku rikka.shizuku.server.ShizukuService \
+                </dev/null >"${'$'}log" 2>&1 &
+            pid=${'$'}!
+            sleep 2
+            if ! kill -0 "${'$'}pid" 2>/dev/null; then
+                tail -n 4 "${'$'}log"
+                rm -f "${'$'}log"
+                exit 1
+            fi
+            rm -f "${'$'}log"
+        """.trimIndent()
     }
 
     fun usbCommand(context: Context) = "adb shell " + quote(launchCommand(context))
     fun supportsWireless(context: Context) = android.os.Build.VERSION.SDK_INT >= 30 && adbBinary(context).canExecute()
     private fun adbBinary(context: Context) = File(context.applicationInfo.nativeLibraryDir, "libtoolkit_adb.so")
 
-    suspend fun pair(context: Context, port: Int, code: String): Boolean = operation.withLock {
+    fun reportStatus(message: String) { messages.value = message }
+
+    internal suspend fun pair(context: Context, endpoint: LocalAdbEndpoint, code: String): Boolean = operation.withLock {
         messages.value = "Pairing with this phone"
         runOperation {
-            require(port in 1..65535 && code.length == 6 && code.all { it in '0'..'9' })
-            val output = adb(context, "pair", "127.0.0.1:$port", input = code)
-            check(output.contains("Successfully paired", ignoreCase = true)) { "Pairing failed. Check the code and pairing port." }
-            messages.value = "Paired. Enter the port shown on the main Wireless debugging screen."
+            require(endpoint.port in 1..65535 && code.length == 6 && code.all { it in '0'..'9' })
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    DirectWirelessAdb(context).use { it.pair(endpoint.address, endpoint.port, code) }
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            check(success) { "Pairing was interrupted. Keep the new Android pairing dialog open and reply with its current code." }
+            messages.value = "Paired. Finding the wireless debugging service."
         }
     }
 
@@ -128,16 +150,37 @@ object EmbeddedShizuku {
             when (mode) {
                 EmbeddedStart.ROOT -> execute(listOf("su", "-c", launchCommand(context)))
                 EmbeddedStart.WIRELESS -> {
-                    require(port != null && port in 1..65535) { "Enter the port from Wireless debugging." }
-                    val address = "127.0.0.1:$port"
-                    adb(context, "connect", address)
+                    require(port != null && port in 1..65535) { "Turn on Wireless debugging first." }
+                    messages.value = "Connecting to this phone’s wireless debugging service"
+                    withContext(Dispatchers.IO) {
+                        DirectWirelessAdb(context).use { connection ->
+                            check(connection.connect("127.0.0.1", port)) { "Could not connect. Pair again to authorize Toolkit." }
+                            connection.openStream("shell:${launchCommand(context)}").use { stream ->
+                                stream.openInputStream().bufferedReader().use { it.readText() }.trim()
+                            }
+                        }
+                    }
+                }
+                EmbeddedStart.LOCAL_ADB -> {
+                    val address = "127.0.0.1:5555"
+                    messages.value = "Connecting to this phone’s wireless debugging port"
+                    val result = adb(context, "connect", address)
+                    val connected = result.lineSequence().any { it.startsWith("connected to ") || it.startsWith("already connected to ") }
+                    if (!connected && result.contains("authenticate", ignoreCase = true)) {
+                        error("Approve Toolkit’s ADB fingerprint on this phone, then retry.")
+                    }
+                    check(connected) {
+                        "No authorized local ADB listener on port 5555."
+                    }
+                    adb(context, "-s", address, "wait-for-device")
+                    messages.value = "Connected. Starting the Shizuku service."
                     adb(context, "-s", address, "shell", launchCommand(context))
                 }
                 EmbeddedStart.USB -> error("Run the USB command from your computer.")
             }
             val connected = withTimeoutOrNull(15_000) { embeddedBinder.first { it?.isBinderAlive == true } }
             check(connected != null) { "Toolkit did not receive the Shizuku service connection." }
-            preferences(context).edit().putBoolean("started", true).putString("mode", mode.name)
+            preferences(context).edit().putBoolean("started", mode != EmbeddedStart.LOCAL_ADB).putString("mode", mode.name)
                 .putInt("port", port ?: 0).apply()
             updateWatchdog(context)
         }
@@ -147,7 +190,11 @@ object EmbeddedShizuku {
         if (!wasEnabled(context) || isRunning) return true
         val prefs = preferences(context)
         val mode = EmbeddedStart.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: return false
-        return start(context, mode, prefs.getInt("port", 0))
+        val savedPort = prefs.getInt("port", 0)
+        val port = if (mode == EmbeddedStart.WIRELESS) {
+            findLocalAdbPort(context, ADB_CONNECT_SERVICE, 5_000) ?: savedPort
+        } else savedPort
+        return start(context, mode, port)
     }
 
     suspend fun stop(context: Context) = operation.withLock {
@@ -187,15 +234,17 @@ object EmbeddedShizuku {
     }
 
     private suspend fun adb(context: Context, vararg arguments: String, input: String? = null): String {
-        check(supportsWireless(context)) { "This build includes wireless debugging for ARM64 phones on Android 11 or newer." }
+        check(supportsWireless(context)) { "This device needs Android 11 or newer and a compatible bundled ADB binary." }
         val directory = File(context.filesDir, "embedded-adb").apply { mkdirs() }
         return execute(
-            listOf(adbBinary(context).absolutePath, "-L", "localfilesystem:${File(directory, "adb.sock").absolutePath}") + arguments,
+            listOf(adbBinary(context).absolutePath, "-L", "localfilesystem:${File(directory, "wireless.sock").absolutePath}") + arguments,
             mapOf(
                 "HOME" to directory.absolutePath,
                 "TMPDIR" to context.cacheDir.absolutePath,
                 "ADB_LIBUSB" to "0",
-                "ADB_MDNS_AUTO_CONNECT" to "0"
+                "ADB_MDNS" to "0",
+                "ADB_MDNS_AUTO_CONNECT" to "0",
+                "ADB_LOCAL_TRANSPORT_MAX_PORT" to "0"
             ),
             input
         )

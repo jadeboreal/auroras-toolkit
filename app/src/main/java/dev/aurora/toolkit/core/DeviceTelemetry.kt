@@ -29,7 +29,8 @@ data class BatterySnapshot(
     val technology: String?,
     val healthSource: String?,
     val diagnostics: String,
-    val samsungUsage: Long?
+    val samsungUsage: Long?,
+    val referenceCapacityMicroAh: Long?
 )
 
 data class HardwareSnapshot(
@@ -61,15 +62,15 @@ object DeviceTelemetry {
     private val batterySupplies = listOf("battery", "bms", "fuelgauge", "sec-fuelgauge")
     private val batteryFiles = listOf(
         "charge_full", "charge_full_design", "charge_counter", "current_now", "current_avg",
-        "cycle_count", "batt_asoc", "capacity_soh", "soh", "technology"
+        "cycle_count", "batt_asoc", "battery_asoc", "capacity_soh", "soh", "technology"
     )
     private val hardwareKeys = listOf("ro.soc.manufacturer", "ro.soc.model", "ro.board.platform", "ro.product.cpu.abilist")
 
-    val batteryCommand = "dumpsys -t 3 battery; " + batteryFiles.joinToString(" ") { key ->
+    val batteryCommand = "dumpsys -t 3 android.hardware.health.IHealth/default 2>/dev/null; dumpsys -t 3 battery; printf 'toolkit.battery.model: '; getprop ro.product.model; " + batteryFiles.joinToString(" ") { key ->
         val paths = batterySupplies.joinToString(" ") { "$supplyPath/$it/$key" }
         "for node in $paths; do value=\$(cat \"\$node\" 2>/dev/null) || continue; " +
             "[ -n \"\$value\" ] || continue; printf '$key: %s\\n' \"\$value\"; break; done;"
-    } + " dumpsys -t 3 batterystats | grep -m 3 -Ei 'last learned battery capacity:'; true"
+    } + " dumpsys -t 3 batterystats | grep -m 8 -Ei 'last learned battery capacity:|estimated battery capacity:'; true"
     val hardwareCommand = hardwareKeys.joinToString(" ") { key ->
         "printf '$key: '; getprop $key;"
     } + " printf 'cores: '; nproc; head -n 5 /proc/meminfo; dumpsys -t 3 SurfaceFlinger | grep -m 1 '^GLES:'; df -k /data; " +
@@ -87,7 +88,7 @@ object DeviceTelemetry {
             }
             data?.let { key to it }
         }.toMap()
-        val dump = diagnosticDump?.let(::fields).orEmpty()
+        val dump = diagnosticDump?.let(::batteryFields).orEmpty()
         val combined = kernel + dump + listOfNotNull(
             property(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf { it > 0 }?.let { "charge counter" to it.toString() },
             property(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)?.let { "current_now" to it.toString() },
@@ -105,21 +106,21 @@ object DeviceTelemetry {
         return snapshot(value(BatteryManager.EXTRA_LEVEL), value(BatteryManager.EXTRA_SCALE),
             value(BatteryManager.EXTRA_HEALTH), value(BatteryManager.EXTRA_TEMPERATURE),
             value(BatteryManager.EXTRA_VOLTAGE), value(BatteryManager.EXTRA_STATUS), source,
-            value(BatteryManager.EXTRA_CYCLE_COUNT), combined,
-            if (dump["level"] != null) "BatteryManager, device diagnostics and readable fuel-gauge files"
+            value(BatteryManager.EXTRA_CYCLE_COUNT), combined + ("toolkit.battery.model" to Build.MODEL),
+            if (dump["level"] != null) "BatteryManager, Android Health, battery diagnostics and readable fuel-gauge files"
             else "BatteryManager and readable fuel-gauge files")
     }
 
     fun hasBatteryDiagnostics(output: String) = fields(output)["level"]?.toIntOrNull() != null
 
     fun remoteBattery(output: String): BatterySnapshot {
-        val fields = fields(output)
+        val fields = batteryFields(output)
         fun number(key: String) = fields[key]?.toIntOrNull()
         val source = listOf("AC", "USB", "Wireless", "Dock").firstOrNull { fields["$it powered"] == "true" }
         return snapshot(number("level"), number("scale"), number("health"), number("temperature"),
             number("voltage"), number("status"), source,
             number("cycle count") ?: number("cycleCount") ?: number("mBatteryCycleCount"), fields,
-            "ADB battery diagnostics and readable fuel-gauge files")
+            "ADB battery diagnostics, Android Health and readable fuel-gauge files")
     }
 
     private fun snapshot(
@@ -132,22 +133,35 @@ object DeviceTelemetry {
         fun percent(vararg keys: String) = keys.firstNotNullOfOrNull { key ->
             fields[key]?.trimEnd('%')?.toIntOrNull()?.takeIf { it in 1..100 }
         }
-        val full = number("charge_full")?.takeIf { it > 0 }
+        val full = listOf("charge_full", "batteryFullChargeUah", "Full charge").firstNotNullOfOrNull { number(it)?.takeIf { n -> n > 0 } }
             ?: number("Last learned battery capacity")?.takeIf { it in 1..100_000 }?.times(1000)
-        val design = number("charge_full_design")?.takeIf { it > 0 }
-        val samsung = percent("mSavedBatteryAsoc")
-        val gauge = percent("batt_asoc", "capacity_soh", "soh")
-        val estimated = if (full != null && design != null) {
-            (100.0 * full / design).roundToInt().takeIf { it in 1..115 }?.coerceAtMost(100)
+        val design = listOf("charge_full_design", "batteryFullChargeDesignCapacityUah").firstNotNullOfOrNull { number(it)?.takeIf { n -> n > 0 } }
+        val samsung = percent("mSavedBatteryAsoc", "mBatteryAsoc")
+        val gauge = percent("batt_asoc", "battery_asoc", "capacity_soh", "soh")
+        val androidHealth = percent("batteryStateOfHealth")
+        // Samsung lists 4000 mAh typical for model SM-S931B. A model reference is not a
+        // measured design capacity and is never used to report a cycle count.
+        val modelReference = when (fields["toolkit.battery.model"]?.substringBefore('/')) {
+            "SM-S931B" -> 4_000_000L
+            else -> null
+        }
+        val profile = number("Estimated battery capacity")?.takeIf { it in 100..100_000 }?.times(1000)
+        val reference = if (design == null) modelReference ?: profile else null
+        val comparisonCapacity = design ?: reference
+        val estimated = if (full != null && comparisonCapacity != null) {
+            (100.0 * full / comparisonCapacity).roundToInt().takeIf { it in 1..115 }?.coerceAtMost(100)
         } else null
-        val kernelCycles = listOfNotNull(number("cycle_count"))
-            .firstOrNull { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+        val kernelCycles = listOf("cycle_count", "batteryCycleCount", "mBatteryCycleCount", "cycle count", "cycleCount")
+            .firstNotNullOfOrNull { key -> number(key)?.takeIf { it in 1..Int.MAX_VALUE.toLong() } }?.toInt()
         val reportedCycles = kernelCycles ?: cycles?.takeIf { it > 0 }
-        val retention = samsung ?: gauge ?: estimated
+        val retention = samsung ?: gauge ?: androidHealth ?: estimated
         val healthSource = when {
             samsung != null -> "Samsung battery diagnostics"
             gauge != null -> "Fuel gauge"
-            estimated != null -> "Full charge ÷ design capacity"
+            androidHealth != null -> "Android Health service"
+            estimated != null && design != null -> "Full charge ÷ design capacity"
+            estimated != null && modelReference != null -> "Full charge ÷ Samsung’s typical capacity"
+            estimated != null -> "Full charge ÷ Android’s battery profile estimate"
             else -> null
         }
         return BatterySnapshot(
@@ -175,7 +189,7 @@ object DeviceTelemetry {
             number("current_now")?.takeIf { it in -30_000_000..30_000_000 },
             number("current_avg")?.takeIf { it in -30_000_000..30_000_000 },
             fields["technology"]?.takeIf(String::isNotBlank), healthSource, diagnostics,
-            number("mSavedBatteryUsage")?.takeIf { it > 0 }
+            number("mSavedBatteryUsage")?.takeIf { it > 0 }, reference
         )
     }
 
@@ -232,6 +246,13 @@ object DeviceTelemetry {
             "Internal storage" to (capacity(kb(storage?.get(3)), kb(storage?.get(1)))?.display(context) ?: "not reported")
         ))
     }
+
+    private val inlineBatteryField = Regex(
+        """\b(mSavedBatteryAsoc|mBatteryAsoc|mSavedBatteryUsage|mBatteryCycleCount|batteryFullChargeUah|batteryFullChargeDesignCapacityUah|batteryCycleCount|batteryStateOfHealth)\s*[:=]\s*(?:\[\s*)?(-?\d+)\b"""
+    )
+
+    private fun batteryFields(output: String): Map<String, String> =
+        fields(output) + inlineBatteryField.findAll(output).associate { it.groupValues[1] to it.groupValues[2] }
 
     private fun fields(output: String) = output.lineSequence().map(String::trim)
         .filter { ':' in it }.associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }

@@ -119,7 +119,7 @@ private fun StuckPixelTestView(onExit: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SiteButton("Next", { colorIndex = (colorIndex + 1) % colors.size })
                     SiteButton("Hide", { showControls = false })
-                    SiteButton("Exit", onExit)
+                    CloseButton(onExit)
                 }
                 Text("Long press to show or hide controls.", style = MaterialTheme.typography.bodySmall, color = Color.White)
             }
@@ -202,7 +202,7 @@ private fun TouchTestView(showControls: Boolean, onHideControls: () -> Unit, onE
                         revision++
                     })
                     SiteButton("Hide", onHideControls)
-                    SiteButton("Exit", onExit)
+                    CloseButton(onExit)
                 }
                 Text("Android Back brings back hidden controls.", style = MaterialTheme.typography.bodySmall, color = Color.White)
             }

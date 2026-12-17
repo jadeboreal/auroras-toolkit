@@ -98,6 +98,9 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 label = { it.label },
                 onSelect = { vm.set(Keys.NAV_LAYOUT, it.name) }
             )
+            if (settings.navLayout == NavLayout.COMPACT) {
+                CompactNavigationSettings(settings.compactNavigation) { vm.set(Keys.COMPACT_NAVIGATION, it) }
+            }
             SwitchSetting("Interface animations", settings.animations, { vm.set(Keys.ANIMATIONS, it) })
             SwitchSetting(
                 title = "Show descriptions",
@@ -162,7 +165,7 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
         }
 
         GlassCard(title = "Binaries") {
-            Muted("ARM64 phones on Android 11 or newer can use the built-in tools. A compatible import takes precedence for the active backend.")
+            Muted("Android 11 or newer can use the built-in tools on ARM64, ARM32, x86 and x86-64. A compatible import takes precedence for the active backend.")
             if (backend == null) Muted("Grant root or Shizuku access to check or replace tools.")
             vm.toolError?.let { Muted(it) }
             Tool.values().forEach { tool ->
@@ -235,6 +238,7 @@ private fun CreditsCard() {
     GlassCard(title = "Credits") {
         Text("jadeboreal", style = MaterialTheme.typography.titleSmall)
         Muted("Toolkit creator and maintainer")
+        SiteButton("Check website", { links.openUri("https://jadeboreal.github.io") })
         SiteButton(if (expanded) "Hide dependencies" else "View dependencies", { expanded = !expanded })
         if (expanded) {
             Credit("AndroidX and Jetpack Compose", "Google and Android Open Source Project contributors · Activity, Core, Lifecycle, DataStore and Compose.", "https://android.googlesource.com/platform/frameworks/support", links::openUri)
@@ -242,6 +246,7 @@ private fun CreditsCard() {
             Credit("Coil", "Coil contributors · image loading.", "https://github.com/coil-kt/coil", links::openUri)
             Credit("Shizuku", "RikkaApps and contributors · Android shell access.", "https://github.com/RikkaApps/Shizuku", links::openUri)
             Credit("Shizuku Next", "rushiranpise, thedjchi, RikkaApps and contributors · embedded service and API.", "https://github.com/rushiranpise/Shizuku-Next", links::openUri)
+            Credit("LibADB Android", "Muntashir Al-Islam and contributors · direct wireless pairing.", "https://github.com/MuntashirAkon/libadb-android", links::openUri)
             Credit("scrcpy", "Genymobile and contributors · screen mirroring.", "https://github.com/Genymobile/scrcpy", links::openUri)
             Credit("UAD Next Generation", "Universal Debloater Alliance and contributors · package descriptions and removal recommendations.", "https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation", links::openUri)
             Credit("adb and fastboot", "Android Open Source Project and lzhiyong’s Android SDK Tools build.", "https://github.com/lzhiyong/android-sdk-tools", links::openUri)

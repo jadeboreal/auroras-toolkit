@@ -87,7 +87,7 @@ private fun MirrorDialog(vm: ToolkitViewModel, target: Target, quality: MirrorQu
                     Text(target.label, style = MaterialTheme.typography.titleMedium)
                     Muted(resolution?.let { "${it.first} × ${it.second} · ${quality.label}" } ?: quality.label)
                 }
-                SiteButton("Close", onClose)
+                CloseButton(onClose)
             }
             BoxWithConstraints(
                 Modifier.fillMaxWidth().weight(1f).background(Color.Black),

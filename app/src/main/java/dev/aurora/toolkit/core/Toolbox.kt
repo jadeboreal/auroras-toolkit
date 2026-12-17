@@ -19,13 +19,16 @@ private data class ToolPaths(val kind: BackendKind) {
     val dir = "/data/local/tmp/auroratoolkit-beta-${kind.name.lowercase()}"
     val home = "$dir/home"
     val staged = "$dir/staged"
-    val bundled = "$dir/builtin-13"
-    val adbPort = if (kind == BackendKind.ROOT) 15387 else 15388
+    val bundled = "$dir/builtin-14"
 
     val guard = "[ ! -L $dir ] && [ \"\$(stat -c '%u:%a' $dir 2>/dev/null)\" = \"\$(id -u):700\" ]"
-    val prepare = "umask 077; mkdir -m 700 $dir 2>/dev/null || true; $guard && mkdir -p $home/.android $staged $bundled"
+    private val socketKey = "$dir/adb-endpoint"
+    fun prepare(socketId: String) =
+        "umask 077; mkdir -m 700 $dir 2>/dev/null || true; $guard && " +
+            "mkdir -p $home/.android $staged $bundled && " +
+            "([ -s $socketKey ] || printf '%s' ${quote(socketId)} > $socketKey)"
     val env = "$guard || exit 1; export PATH=$dir:$bundled:\$PATH HOME=$home TMPDIR=$dir " +
-        "ADB_SERVER_SOCKET=tcp:127.0.0.1:$adbPort;"
+        "ADB_LOCAL_TRANSPORT_MAX_PORT=0 ADB_SERVER_SOCKET=\"localabstract:aurora-\$(cat $socketKey)\";"
 }
 
 enum class Tool(val binary: String, val label: String, val purpose: String) {
@@ -112,7 +115,10 @@ class Toolbox private constructor(
 
     private class Provisioner(context: Context) {
         private val assets = context.applicationContext.assets
-        private val assetDirectory = "native-tools/arm64-v8a"
+        private val assetDirectory by lazy {
+            Build.SUPPORTED_ABIS.asSequence().map { "native-tools/$it" }
+                .firstOrNull { "adb" in assets.list(it).orEmpty() }
+        }
         private val mutex = Mutex()
         private val prepared = mutableSetOf<BackendKind>()
 
@@ -120,14 +126,15 @@ class Toolbox private constructor(
             val paths = ToolPaths(backend.kind)
             mutex.withLock {
                 if (backend.kind in prepared) return paths
-                val setup = backend.run(paths.prepare)
+                val setup = backend.run(paths.prepare(UUID.randomUUID().toString()))
                 check(setup.ok) { setup.output.ifBlank { "Could not open the private Toolkit tool directory" } }
-                if (Build.VERSION.SDK_INT >= 30 && "arm64-v8a" in Build.SUPPORTED_ABIS) {
-                    for (file in assets.list(assetDirectory).orEmpty()) {
+                val directory = assetDirectory
+                if (Build.VERSION.SDK_INT >= 30 && directory != null) {
+                    for (file in assets.list(directory).orEmpty()) {
                         if (file !in listOf("adb", "fastboot", "odin4", "libusb-1.0.so")) continue
                         val destination = "${paths.bundled}/$file"
                         if (!backend.run("test -s $destination").ok) {
-                            assets.open("$assetDirectory/$file").use {
+                            assets.open("$directory/$file").use {
                                 writeAtomically(backend, destination, it, if (file.endsWith(".so")) "600" else "700")
                             }
                         }

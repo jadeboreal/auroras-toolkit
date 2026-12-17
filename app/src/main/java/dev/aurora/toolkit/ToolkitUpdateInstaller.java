@@ -37,6 +37,14 @@ public final class ToolkitUpdateInstaller {
     }
 
     public static String open(Context context, String url) throws IOException {
+        return openRelease(context, url, false);
+    }
+
+    public static String openDowngrade(Context context, String url) throws IOException {
+        return openRelease(context, url, true);
+    }
+
+    private static String openRelease(Context context, String url, boolean requireOlder) throws IOException {
         if (!ToolkitUpdates.isReleaseApk(url)) throw new IOException("Invalid GitHub update link");
         HttpURLConnection connection = ToolkitUpdates.openConnection(new URL(url));
         try {
@@ -44,7 +52,7 @@ public final class ToolkitUpdateInstaller {
             int status = connection.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) throw new IOException("GitHub returned HTTP " + status);
             try (InputStream input = connection.getInputStream()) {
-                stage(context, input, connection.getContentLengthLong());
+                stage(context, input, connection.getContentLengthLong(), requireOlder);
             }
         } finally {
             connection.disconnect();
@@ -55,7 +63,7 @@ public final class ToolkitUpdateInstaller {
     public static String openFile(Context context, Uri uri) throws IOException {
         try (InputStream input = context.getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("The file could not be opened");
-            stage(context, input, -1);
+            stage(context, input, -1, false);
         }
         return openPending(context, false);
     }
@@ -93,7 +101,7 @@ public final class ToolkitUpdateInstaller {
         return new File(new File(context.getCacheDir(), "installer"), "aurora-toolkit-update.apk");
     }
 
-    private static void stage(Context context, InputStream input, long expected) throws IOException {
+    private static void stage(Context context, InputStream input, long expected, boolean requireOlder) throws IOException {
         if (expected > MAX_BYTES) throw new IOException("The update is too large");
         File apk = pending(context);
         File directory = apk.getParentFile();
@@ -111,7 +119,10 @@ public final class ToolkitUpdateInstaller {
                 }
                 if (expected >= 0 && total != expected) throw new IOException("Download was incomplete");
             }
-            verifyPackage(context, staging);
+            PackageInfo incoming = verifyPackage(context, staging);
+            if (requireOlder && version(incoming) >= version(installed(context))) {
+                throw new IOException("The selected release is not an older build");
+            }
             if (!staging.renameTo(apk)) throw new IOException("Cannot save the verified update");
         } finally {
             staging.delete();

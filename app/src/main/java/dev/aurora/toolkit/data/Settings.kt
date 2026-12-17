@@ -2,6 +2,7 @@ package dev.aurora.toolkit.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -16,16 +17,13 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.Month
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("toolkit_settings")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("toolkit_settings", produceMigrations = { listOf(ThemeAccentMigration) })
 
 enum class ThemeName(val label: String) {
     AUTOMATIC("Automatic (seasonal)"),
     AURORA("Aurora"),
     HALLOWEEN("Halloween"),
     CHRISTMAS("Christmas"),
-    BLUE("Blue"),
-    NAVY("Navy"),
-    NORD("Nord"),
     METRO("Windows Metro"),
     HOLO("Android Holo"),
     MATERIAL_EXPRESSIVE("Dynamic (Material You)");
@@ -79,6 +77,8 @@ data class AppSettings(
     val cardOpacity: Float = 0.78f,
     val boldText: Boolean = false,
     val appFont: AppFont = AppFont.DEFAULT,
+    val galaxyAppFont: String? = null,
+    val compactNavigation: String? = null,
     val navStyle: NavStyle = NavStyle.ICONS,
     val navPosition: NavPosition = NavPosition.BOTTOM,
     val navLayout: NavLayout = NavLayout.SINGLE_LINE,
@@ -97,6 +97,7 @@ data class AppSettings(
     val firstRun: Boolean = true,
     val hideImei: Boolean = false,
     val lastVersion: String? = null,
+    val allowUpdateDowngrade: Boolean = false,
     val updateChannel: UpdateChannel = if ("-beta." in BuildConfig.VERSION_NAME) UpdateChannel.BETA else UpdateChannel.STABLE
 )
 
@@ -106,6 +107,8 @@ object Keys {
     val ROUNDNESS = floatPreferencesKey("roundness")
     val CARD_OPACITY = floatPreferencesKey("card_opacity")
     val BOLD_TEXT = booleanPreferencesKey("bold_text")
+    val GALAXY_APP_FONT = stringPreferencesKey("galaxy_app_font")
+    val COMPACT_NAVIGATION = stringPreferencesKey("compact_navigation")
     val APP_FONT = stringPreferencesKey("app_font")
     val NAV_STYLE = stringPreferencesKey("nav_style")
     val NAV_POSITION = stringPreferencesKey("nav_position")
@@ -125,6 +128,7 @@ object Keys {
     val FIRST_RUN = booleanPreferencesKey("first_run")
     val HIDE_IMEI = booleanPreferencesKey("hide_imei")
     val LAST_VERSION = stringPreferencesKey("last_version")
+    val ALLOW_UPDATE_DOWNGRADE = booleanPreferencesKey("allow_update_downgrade")
     val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
 }
 
@@ -140,6 +144,8 @@ private fun Preferences.toSettings(): AppSettings {
         cardOpacity = this[Keys.CARD_OPACITY] ?: d.cardOpacity,
         boldText = this[Keys.BOLD_TEXT] ?: d.boldText,
         appFont = enumOf(Keys.APP_FONT, d.appFont),
+        galaxyAppFont = this[Keys.GALAXY_APP_FONT],
+        compactNavigation = this[Keys.COMPACT_NAVIGATION],
         navStyle = enumOf(Keys.NAV_STYLE, d.navStyle),
         navPosition = enumOf(Keys.NAV_POSITION, d.navPosition),
         navLayout = enumOf(Keys.NAV_LAYOUT, d.navLayout),
@@ -158,8 +164,23 @@ private fun Preferences.toSettings(): AppSettings {
         firstRun = this[Keys.FIRST_RUN] ?: d.firstRun,
         hideImei = this[Keys.HIDE_IMEI] ?: d.hideImei,
         lastVersion = this[Keys.LAST_VERSION],
+        allowUpdateDowngrade = this[Keys.ALLOW_UPDATE_DOWNGRADE] ?: d.allowUpdateDowngrade,
         updateChannel = enumOf(Keys.UPDATE_CHANNEL, d.updateChannel)
     )
+}
+
+internal val formerThemeAccents = mapOf("BLUE" to "#8EC5FF", "NAVY" to "#B6C0FF", "NORD" to "#A8D5DF")
+
+private object ThemeAccentMigration : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) = currentData[Keys.THEME]?.let(formerThemeAccents::containsKey) == true
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        val accent = currentData[Keys.THEME]?.let(formerThemeAccents::get)
+        this[Keys.THEME] = ThemeName.AURORA.name
+        if (accent != null && currentData[Keys.ACCENT_COLOR] == null) this[Keys.ACCENT_COLOR] = accent
+    }
+
+    override suspend fun cleanUp() = Unit
 }
 
 private val accentHex = Regex("[0-9a-fA-F]{6}")

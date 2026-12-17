@@ -2,29 +2,57 @@ package dev.aurora.toolkit.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.aurora.toolkit.ToolkitUpdates
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.data.Keys
 import dev.aurora.toolkit.data.UpdateChannel
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
-fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit) {
+fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> Unit) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val busy = vm.updateChecking || vm.updateDownloading
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var releasesOpen by rememberSaveable { mutableStateOf(false) }
+    var downgradePickerOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.checkForUpdates(context, downloadIfNew = false) }
     val pickUpdate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.updateWithFile(context, uri)
     }
@@ -39,35 +67,181 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit) {
         )
     }
 
-    PageColumn("Software update", "Toolkit $CURRENT_APP_VERSION") {
-        SiteButton("Back to Settings", onBack)
-        GlassCard(title = "GitHub Releases") {
-            ChoiceRow("Update channel", UpdateChannel.entries, settings.updateChannel, { it.label }) {
-                vm.set(Keys.UPDATE_CHANNEL, it.name)
+    if (downgradePickerOpen && settings.allowUpdateDowngrade) {
+        DowngradePicker(
+            enabled = !busy,
+            onDismiss = { downgradePickerOpen = false },
+            onSelect = { release ->
+                downgradePickerOpen = false
+                vm.downloadDowngrade(context, release)
             }
-            SiteButton("Check for updates", { vm.checkForUpdates(context) }, enabled = !busy)
-            if (vm.updateDownloadUrl != null && !vm.updatePending && !busy) {
-                SiteButton("Retry download", { vm.downloadAndInstallUpdate(context) })
+        )
+    }
+
+    if (releasesOpen) {
+        AlertDialog(
+            onDismissRequest = { releasesOpen = false },
+            title = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("GitHub releases", modifier = Modifier.weight(1f))
+                    Box(Modifier.offset(x = 8.dp)) { CloseButton { releasesOpen = false } }
+                }
+            },
+            text = {
+                ChoiceRow("Update channel", UpdateChannel.entries, settings.updateChannel, { it.label }) {
+                    vm.set(Keys.UPDATE_CHANNEL, it.name)
+                }
+            },
+            confirmButton = {
+                SiteButton("Check for updates", {
+                    releasesOpen = false
+                    vm.checkForUpdates(context)
+                }, enabled = !busy)
             }
-        }
-        GlassCard(title = "Install from a file") {
-            Muted("Choose a signed Toolkit .atk or APK. The app checks the version before opening Android’s installer.")
-            SiteButton("Update with File", { pickUpdate.launch(arrayOf("*/*")) }, enabled = !busy)
-        }
-        val showStatus = busy || vm.updatePending || vm.updateResultNote != null
-        val motion = LocalInterfaceMotion.current
-        AnimatedVisibility(
-            visible = showStatus,
-            enter = if (motion) fadeIn() else EnterTransition.None,
-            exit = if (motion) fadeOut() else ExitTransition.None
-        ) {
-            GlassCard(title = "Update status") {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                vm.updateResultNote?.let { Text(it, color = MaterialTheme.colorScheme.onSurface) }
-                if (vm.updatePending) {
-                    SiteButton("Continue Update", { vm.continueUpdate(context) }, enabled = !busy)
+        )
+    }
+
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f)) {
+            PageColumn(title = null) {
+                UpdateHeader("Software update", onBack) {
+                    Box {
+                        IconButton(onClick = { menuOpen = true },
+                            modifier = Modifier.semantics { contentDescription = "Update menu" }) {
+                            Text("☰", style = MaterialTheme.typography.titleLarge)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Install from a file") }, enabled = !busy, onClick = {
+                                menuOpen = false
+                                pickUpdate.launch(arrayOf("*/*"))
+                            })
+                            DropdownMenuItem(text = { Text("GitHub releases") }, onClick = {
+                                menuOpen = false
+                                releasesOpen = true
+                            })
+                            DropdownMenuItem(
+                                text = { Text("Enable downgrade") },
+                                onClick = { vm.set(Keys.ALLOW_UPDATE_DOWNGRADE, !settings.allowUpdateDowngrade) },
+                                enabled = !busy,
+                                trailingIcon = {
+                                    Switch(checked = settings.allowUpdateDowngrade, onCheckedChange = null, enabled = !busy)
+                                }
+                            )
+                            DropdownMenuItem(text = { Text("About version") }, onClick = {
+                                menuOpen = false
+                                onAbout()
+                            })
+                        }
+                    }
+                }
+
+                GlassCard(title = "Update status") {
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(vm.updateResultNote ?: "Open the update menu to check GitHub or install a signed update file.",
+                        color = MaterialTheme.colorScheme.onSurface)
+                    if (vm.updatePending && vm.downgradeRequest == null) {
+                        SiteButton("Continue update", { vm.continueUpdate(context) }, enabled = !busy)
+                    } else if (vm.updateDownloadUrl != null && !busy) {
+                        SiteButton("Download update", { vm.downloadAndInstallUpdate(context) })
+                    }
                 }
             }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (settings.allowUpdateDowngrade) {
+                SiteButton(
+                    "Do you want to downgrade?",
+                    { downgradePickerOpen = true },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    danger = true
+                )
+            }
+            SiteButton(
+                "Check for updates",
+                { vm.checkForUpdates(context, downloadIfNew = false) },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun DowngradePicker(
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (ToolkitUpdates.Release) -> Unit
+) {
+    var attempt by rememberSaveable { mutableIntStateOf(0) }
+    val result by produceState<Result<List<ToolkitUpdates.Release>>?>(null, attempt) {
+        value = null
+        value = try {
+            Result.success(withContext(Dispatchers.IO) { ToolkitUpdates.downgrades(CURRENT_APP_VERSION) })
+        } catch (error: IOException) {
+            Result.failure(error)
+        }
+    }
+    val loaded = result
+    val releases = loaded?.getOrNull().orEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Which version do you want to downgrade to?", modifier = Modifier.weight(1f))
+                CloseButton(onDismiss)
+            }
+        },
+        text = {
+            when {
+                loaded == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                loaded.isFailure -> Text("Could not load older releases. ${loaded.exceptionOrNull()?.message.orEmpty()}")
+                releases.isEmpty() -> Text("No older v2 releases with an update file are available.")
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(releases, key = { it.versionName }) { release ->
+                        SiteButton(
+                            release.versionName,
+                            { onSelect(release) },
+                            enabled = enabled,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (loaded?.isFailure == true) SiteButton("Retry", { attempt++ })
+        }
+    )
+}
+
+@Composable
+fun AboutVersionPage(onBack: () -> Unit) {
+    PageColumn(title = null) {
+        UpdateHeader("About version", onBack)
+        GlassCard {
+            InfoRow("App version", CURRENT_APP_VERSION, preserveCase = true)
+            InfoRow("Updater version", ToolkitUpdates.UPDATER_VERSION, preserveCase = true)
+        }
+    }
+}
+
+@Composable
+private fun UpdateHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxWidth().clip(shape())) {
+        FrostedBackdrop(Modifier.matchParentSize())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) {
+                Text("<", style = MaterialTheme.typography.titleLarge)
+            }
+            Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleLarge) }
+            actions()
         }
     }
 }

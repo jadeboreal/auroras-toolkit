@@ -25,10 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import dev.aurora.toolkit.data.normalizeAccentColor
+import dev.aurora.toolkit.data.formerThemeAccents
 
 private val accentPresets = listOf(
     "Mint" to "#65C9A8",
-    "Blue" to "#79AEFF",
+    "Blue" to formerThemeAccents.getValue("BLUE"),
+    "Navy" to formerThemeAccents.getValue("NAVY"),
+    "Nord" to formerThemeAccents.getValue("NORD"),
     "Lavender" to "#B59AF8",
     "Pink" to "#F18BB2",
     "Amber" to "#F3B766",

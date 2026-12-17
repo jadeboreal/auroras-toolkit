@@ -1,7 +1,7 @@
 Toolkit native tools
 Toolkit is created and maintained by jadeboreal.
 
-adb and fastboot 37.0.0 are the Android ARM64 binaries from lzhiyong's
+adb and fastboot 37.0.0 are the Android ARM64, ARM32, x86, and x86-64 binaries from lzhiyong's
 Android SDK Tools release. They are built from the Android Open Source
 Project platform tools. The tagged build recipes fetch the corresponding
 AOSP source repositories, including the third-party libraries and their

@@ -1,9 +1,18 @@
 # Changelog
 
-## v2.4-beta.1
+## v2.4
 
-- Added a Shizuku tab for the built-in Shizuku Next service. It can start with wireless debugging, an authorized ADB computer, or root.
-- Added an opt-in watchdog and startup after boot for root and wireless sessions.
+- Added a Shizuku tab with the built-in Shizuku Next service, an opt-in watchdog, and startup after boot for supported root and wireless sessions. Start it with wireless debugging, an authorized ADB computer, or root.
+- Added six-digit notification pairing for wireless debugging. Toolkit discovers Android’s pairing and connection ports, reports each startup stage separately, and asks for a new pairing dialog after a rejected code. The Shizuku tab can also connect to an existing authorized local ADB listener and open Android’s USB debugging settings.
+- Fixed Samsung ADB startup by separating the root and Shizuku server sockets. Added Android-native ADB, fastboot, Odin4, and libusb for ARM32, x86, and x86-64 alongside ARM64.
+- Expanded Android and vendor battery diagnostics, including Samsung’s battery health and usage readings. The usage counter is shown separately from charge cycles, and capacity retention estimates identify their reference.
+- Added selectable Galaxy fonts for Toolkit, a direct shortcut to Samsung’s system font picker, and a Knox permission status check on compatible Samsung devices.
+- Added custom icons across Home and navigation, frosted headers, top and bottom scroll fades, and a blurred wallpaper in App Manager. Dialogs use an accessible close icon. Removed the duplicate App Manager shortcut from Device.
+- Moved Blue, Navy, and Nord to the accent picker. Added controls to choose and reorder shortcuts on Compact navigation.
+- Added automatic checks and a fixed Check for updates button on Software Update. The updater v1.6 menu includes file installation, GitHub releases, a downgrade toggle, and About version.
+- Added a downgrade picker for published v2 builds in Software Update. It appears when downgrades are enabled and checks the signed package before asking for confirmation.
+- Added a website shortcut under Credits.
+- Settings shows stable release notes on the Stable channel and includes prerelease notes on the Beta channel.
 
 ## v2.3
 
@@ -44,7 +53,7 @@
 - Software Update checks GitHub Releases for signed `.atk` files. It reports whether the channel is older or up to date, and downloads a newer build before opening Android’s installer.
 - Added **Update with File** for signed `.atk` and APK files. Toolkit validates their package and signing certificate, reports when the same build is installed, and asks before submitting an older build to Android’s installer. Android can block downgrades.
 - Removed the Google Drive updater source. Reduced repeated ADB scans, grouped binary detection, and removed continuous animation from Software Update.
-- Fresh launches and upgrades show the current release notes. **Settings → Changelog** shows the full history.
+- Fresh launches and upgrades show the current release notes. **Settings → Changelog** shows the release history.
 
 ## v1.2
 
@@ -54,3 +63,22 @@
 - Made both screen tests fullscreen, including the area around the display cutout. Fixed Exit on the pixel tester. Touch traces now stay until you clear or exit the test.
 - Made Debloat & App Manager fullscreen. Added System and User tags, plus Recommended, Advanced, Expert, Unsafe, and Unlisted removal tags and filters.
 - Fixed GitHub release detection and APK downloads, and fixed Water Ejector playback and vibration when stopping and restarting.
+
+## v1.1
+
+- Added Font & Typography tab with custom font scale slider and installed font family switching
+- Automatic WRITE_SECURE_SETTINGS permission grant via root/Shizuku so font commands always work
+- Added 'Open' button to Debloat & App Manager to launch any installed app instantly
+- Increased spacing gaps across pages for a spacious and modern UI
+- Added setting in Settings to switch between single-line tab bar and classic scrolling tab bar
+- Fixed Water Ejector crash issue with robust audio track state and buffer checks
+- Set Icons tab bar style and Stable update channel as defaults
+- Upgraded software update checker with bulletproof release JSON parsing and semantic version comparison
+
+## v1.0
+
+- Release!!!
+- Automated background APK downloading for software updates
+- Direct installer prompt integration using FileProvider
+- Material You (Dynamic) theme set as default
+- Back button navigation fix (prevents exiting app when deep in tabs)

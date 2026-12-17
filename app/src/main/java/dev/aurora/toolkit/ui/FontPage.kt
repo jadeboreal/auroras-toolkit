@@ -1,11 +1,24 @@
 package dev.aurora.toolkit.ui
 
 import android.os.Build
+import android.content.pm.PackageManager
+import dev.aurora.toolkit.core.SystemFonts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontFamily
+import dev.aurora.toolkit.core.GalaxyFont
+import dev.aurora.toolkit.core.GalaxyFonts
+import dev.aurora.toolkit.data.Keys
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -23,10 +36,29 @@ fun FontPage(vm: ToolkitViewModel) {
     val canEdit = hasAccess && !vm.fontBusy
     val isSamsung = vm.target.isLocal && Build.MANUFACTURER.equals("Samsung", true)
     val fontOptions = vm.systemFonts
+    var galaxyFonts by remember { mutableStateOf<List<GalaxyFont>?>(null) }
+    var selectedGalaxy by rememberSaveable { mutableStateOf(settings.galaxyAppFont.orEmpty()) }
+    val preview by produceState<android.graphics.Typeface?>(null, context, selectedGalaxy) {
+        value = null
+        value = withContext(Dispatchers.IO) { GalaxyFonts.typeface(context, selectedGalaxy) }
+    }
+    suspend fun refreshGalaxyFonts() {
+        if (isSamsung) galaxyFonts = withContext(Dispatchers.IO) { GalaxyFonts.installed(context) }
+    }
     val sample = "The quick brown fox jumps over the lazy dog."
 
-    LaunchedEffect(vm.target, backend) { vm.refreshSystemFonts() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshSystemFonts() }
+    LaunchedEffect(vm.target, backend) {
+        vm.refreshSystemFonts()
+        refreshGalaxyFonts()
+    }
+    var resumeCount by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeCount++ }
+    LaunchedEffect(resumeCount) {
+        if (resumeCount > 0) {
+            vm.refreshSystemFonts()
+            refreshGalaxyFonts()
+        }
+    }
 
     PageColumn("System typography", "Change the selected phone’s font size, family, and weight") {
         TargetCard(vm)
@@ -42,12 +74,27 @@ fun FontPage(vm: ToolkitViewModel) {
                 SwitchSetting("Bold system text", bold, vm::applySystemBold, enabled = canEdit)
             }
             if (isSamsung) {
-                Muted("Choose installed Galaxy fonts in Display → Font size and style → Font style.")
+                val options = listOf(GalaxyFont("", "Default")) + galaxyFonts.orEmpty()
+                val selection = options.firstOrNull { it.packageName == selectedGalaxy } ?: options.first()
+                ChoiceRow("Installed Galaxy fonts", options, selection, { it.label }) {
+                    selectedGalaxy = it.packageName
+                }
+                if (galaxyFonts == null) Muted("Reading installed fonts…")
+                if (selectedGalaxy.isNotEmpty()) {
+                    preview?.let { Text(sample, fontFamily = FontFamily(it), preserveCase = true) }
+                        ?: Muted("A Toolkit preview is unavailable for this font.")
+                }
+                SiteButton("Use in Toolkit", {
+                    vm.set(Keys.GALAXY_APP_FONT, selectedGalaxy)
+                }, enabled = selectedGalaxy.isEmpty() || preview != null)
+                val knoxGranted = context.checkSelfPermission(SystemFonts.KNOX_SECURITY) == PackageManager.PERMISSION_GRANTED
+                InfoRow("Knox font permission", if (knoxGranted) "Granted" else "Unavailable")
+                Muted("Samsung’s picker applies supported fonts system-wide. Toolkit can use other installed fonts when it can read their font files.")
             } else if (fontOptions.isEmpty()) {
                 Muted("Font families are available here when the phone exposes Android font overlays. Other fonts are managed in the phone’s settings.")
             }
             if (!hasAccess) Muted("Grant Shizuku or root on Home to change system typography from Toolkit.")
-            SiteButton("Open phone font settings", { vm.openFontSettings(context) },
+            SiteButton(if (isSamsung) "Open Samsung font picker" else "Open phone font settings", { vm.openFontSettings(context) },
                 enabled = !vm.fontBusy && (vm.target.isLocal || hasAccess), modifier = Modifier.fillMaxWidth())
         }
 

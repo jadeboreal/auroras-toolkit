@@ -370,18 +370,24 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         private set
 
     fun openFontSettings(context: Context) {
-        val actions = listOf(SystemFonts.TEXT_READING_SETTINGS, Settings.ACTION_DISPLAY_SETTINGS)
+        fun actions(samsung: Boolean) = if (samsung) {
+            listOf(SystemFonts.SAMSUNG_FONT_STYLE, Settings.ACTION_DISPLAY_SETTINGS, SystemFonts.TEXT_READING_SETTINGS)
+        } else listOf(SystemFonts.TEXT_READING_SETTINGS, Settings.ACTION_DISPLAY_SETTINGS)
+
         if (target.isLocal) {
-            val preferred = if (Build.MANUFACTURER.equals("Samsung", true)) actions.reversed() else actions
-            val opened = preferred.any { action ->
-                runCatching { context.startActivity(Intent(action)) }.isSuccess
+            val opened = actions(Build.MANUFACTURER.equals("Samsung", true)).any { action ->
+                val intent = Intent(action)
+                if (action == SystemFonts.SAMSUNG_FONT_STYLE) intent.setPackage("com.android.settings")
+                runCatching { context.startActivity(intent) }.isSuccess
             }
             if (!opened) fontLog.push("Could not open the phone’s font settings.")
         } else {
             runFontOperation("Opening font settings") { current ->
                 val samsung = runOnTarget(current, "getprop ro.product.manufacturer").equals("Samsung", true)
-                val preferred = if (samsung) actions.reversed() else actions
-                val command = preferred.joinToString(" || ") { "am start -a ${quote(it)}" }
+                val command = actions(samsung).joinToString(" || ") { action ->
+                    val scope = if (action == SystemFonts.SAMSUNG_FONT_STYLE) " -p com.android.settings" else ""
+                    "am start -a ${quote(action)}$scope"
+                }
                 runOnTarget(current, command)
             }
         }
@@ -704,7 +710,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     var updateDownloadUrl by mutableStateOf<String?>(null)
         private set
 
-    fun checkForUpdates(context: Context) {
+    fun checkForUpdates(context: Context, downloadIfNew: Boolean = true) {
         if (updateChecking || updateDownloading) return
         updateChecking = true
         updateResultNote = null
@@ -723,7 +729,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             } finally {
                 updateChecking = false
             }
-            if (updateDownloadUrl != null) downloadAndInstallUpdate(context)
+            if (downloadIfNew && updateDownloadUrl != null) downloadAndInstallUpdate(context)
         }
     }
 
@@ -745,11 +751,18 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         runUpdateInstall(context, "Downloading update…") { ToolkitUpdateInstaller.open(it, url) }
     }
 
+    fun downloadDowngrade(context: Context, release: ToolkitUpdates.Release) {
+        if (!settings.value.allowUpdateDowngrade) return
+        runUpdateInstall(context, "Downloading ${release.versionName}…") {
+            ToolkitUpdateInstaller.openDowngrade(it, release.downloadUrl)
+        }
+    }
+
     fun updateWithFile(context: Context, uri: Uri) =
         runUpdateInstall(context, "Verifying update file…") { ToolkitUpdateInstaller.openFile(it, uri) }
 
     fun continueUpdate(context: Context, allowOlder: Boolean = false) =
-        runUpdateInstall(context, "Opening update…") { ToolkitUpdateInstaller.openPending(it, allowOlder) }
+        runUpdateInstall(context, "Opening update…") { ToolkitUpdateInstaller.openPending(it, allowOlder && settings.value.allowUpdateDowngrade) }
 
     private fun runUpdateInstall(context: Context, status: String, action: (Context) -> String) {
         if (updateChecking || updateDownloading) return
@@ -763,8 +776,13 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             } catch (error: CancellationException) {
                 throw error
             } catch (older: ToolkitUpdateInstaller.DowngradeRequired) {
-                downgradeRequest = older
-                updateResultNote = "The selected file is an older build."
+                if (settings.value.allowUpdateDowngrade) {
+                    downgradeRequest = older
+                    updateResultNote = "The selected file is an older build."
+                } else {
+                    ToolkitUpdateInstaller.discard(app)
+                    updateResultNote = "This is an older build. Turn on Enable downgrade in the updater menu to select it."
+                }
             } catch (error: Exception) {
                 updateResultNote = "Could not open update: ${error.message}"
             } finally {
@@ -835,7 +853,10 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                deviceNote = error.message ?: "Could not list ADB devices"
+                val output = error.message.orEmpty()
+                deviceNote = if ("daemon" in output || "smartsocket" in output) {
+                    "Toolkit couldn’t start its ADB server. Refresh phones to retry."
+                } else output.lineSequence().firstOrNull { it.isNotBlank() }?.take(220) ?: "Could not list ADB devices."
             } finally {
                 devicesBusy = false
             }

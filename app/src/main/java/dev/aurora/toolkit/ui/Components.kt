@@ -72,14 +72,18 @@ import dev.aurora.toolkit.data.ThemeName
 enum class Tone { GOOD, WARN, BAD, NEUTRAL }
 
 @Composable
-fun PageColumn(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+fun PageColumn(title: String?, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val theme = LocalThemeName.current
     val metro = theme == ThemeName.METRO
     val holo = theme == ThemeName.HOLO
     val aurora = theme in setOf(ThemeName.AURORA, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS)
+    val scroll = rememberScrollState()
     Box(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .navigationBarsPadding().imePadding(),
+        Modifier.fillMaxSize().navigationBarsPadding().imePadding()
+            .fadeScrollEdges(
+                fromStart = { scroll.value.toFloat() },
+                fromEnd = { (scroll.maxValue - scroll.value).toFloat() }
+            ).verticalScroll(scroll),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -87,23 +91,32 @@ fun PageColumn(title: String, subtitle: String? = null, content: @Composable Col
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = title,
-                style = if (metro || aurora) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
-                color = if (holo) LocalPalette.current.link else Color.Unspecified,
-                fontWeight = if (metro) null else FontWeight.Bold,
-                textAlign = if (metro || holo || aurora) TextAlign.Start else TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (holo) HorizontalDivider(color = LocalPalette.current.link, thickness = 2.dp)
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Base.muted,
-                    textAlign = if (metro || holo || aurora) TextAlign.Start else TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (title != null) {
+                Box(Modifier.fillMaxWidth().clip(shape())) {
+                    FrostedBackdrop(Modifier.matchParentSize())
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = title,
+                            style = if (metro || aurora) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
+                            color = if (holo) LocalPalette.current.link else Color.Unspecified,
+                            fontWeight = if (metro) null else FontWeight.Bold,
+                            textAlign = if (metro || holo || aurora) TextAlign.Start else TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (subtitle != null) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Base.muted,
+                                textAlign = if (metro || holo || aurora) TextAlign.Start else TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (holo) HorizontalDivider(Modifier.align(Alignment.BottomCenter),
+                        color = LocalPalette.current.link, thickness = 2.dp)
+                }
             }
             content()
             Spacer(Modifier.height(24.dp))
