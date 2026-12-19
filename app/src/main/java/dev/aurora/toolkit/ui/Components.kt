@@ -136,7 +136,7 @@ fun GlassCard(
     val cardShape = shape()
     val themeName = LocalThemeName.current
     val isMaterialTheme = themeName == ThemeName.MATERIAL_EXPRESSIVE
-    val resize = if (LocalInterfaceMotion.current) Modifier.animateContentSize(tween(220)) else Modifier
+    val resize = if (LocalInterfaceMotion.current && !LocalNavigationResizing.current) Modifier.animateContentSize(tween(220)) else Modifier
 
     val backgroundModifier = if (isMaterialTheme) {
         Modifier

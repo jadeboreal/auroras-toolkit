@@ -66,6 +66,10 @@ enum class NavPosition(val label: String) {
     SIDEBAR("Sidebar")
 }
 
+enum class SidebarSide(val label: String) {
+    LEFT("Left"), RIGHT("Right")
+}
+
 enum class UpdateChannel(val label: String) {
     BETA("Beta"),
     STABLE("Stable")
@@ -83,6 +87,8 @@ data class AppSettings(
     val navStyle: NavStyle = NavStyle.ICONS,
     val navPosition: NavPosition = NavPosition.BOTTOM,
     val navLayout: NavLayout = NavLayout.SINGLE_LINE,
+    val sidebarSide: SidebarSide = SidebarSide.RIGHT,
+    val autoHideNavigation: Boolean = false,
     val animations: Boolean = true,
     val showDescriptions: Boolean = true,
     val wallpaperUri: String? = null,
@@ -114,6 +120,8 @@ object Keys {
     val NAV_STYLE = stringPreferencesKey("nav_style")
     val NAV_POSITION = stringPreferencesKey("nav_position")
     val NAV_LAYOUT = stringPreferencesKey("nav_layout")
+    val SIDEBAR_SIDE = stringPreferencesKey("sidebar_side")
+    val AUTO_HIDE_NAVIGATION = booleanPreferencesKey("auto_hide_navigation")
     val ANIMATIONS = booleanPreferencesKey("animations")
     val SHOW_DESCRIPTIONS = booleanPreferencesKey("show_descriptions")
     val WALLPAPER = stringPreferencesKey("wallpaper")
@@ -150,6 +158,8 @@ private fun Preferences.toSettings(): AppSettings {
         navStyle = enumOf(Keys.NAV_STYLE, d.navStyle),
         navPosition = enumOf(Keys.NAV_POSITION, d.navPosition),
         navLayout = enumOf(Keys.NAV_LAYOUT, d.navLayout),
+        sidebarSide = enumOf(Keys.SIDEBAR_SIDE, d.sidebarSide),
+        autoHideNavigation = this[Keys.AUTO_HIDE_NAVIGATION] ?: d.autoHideNavigation,
         animations = this[Keys.ANIMATIONS] ?: d.animations,
         showDescriptions = this[Keys.SHOW_DESCRIPTIONS] ?: d.showDescriptions,
         wallpaperUri = this[Keys.WALLPAPER],

@@ -68,8 +68,18 @@ public final class ToolkitUpdateInstaller {
         return openPending(context, false);
     }
 
-    public static boolean hasPending(Context context) {
-        return pending(context).isFile();
+    public static boolean hasPending(Context context, boolean allowOlder) {
+        File file = pending(context);
+        if (!file.isFile()) return false;
+        try {
+            long incoming = version(verifyPackage(context, file));
+            long current = version(installed(context));
+            if (incoming > current || (allowOlder && incoming < current)) return true;
+        } catch (IOException ignored) {
+            // An invalid cached package cannot be resumed.
+        }
+        discard(context);
+        return false;
     }
 
     public static String openPending(Context context, boolean allowOlder) throws IOException {

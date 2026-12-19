@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.aurora.toolkit.data.NavLayout
@@ -142,16 +145,24 @@ internal fun HorizontalNavigation(current: Page, style: NavStyle, layout: NavLay
 }
 
 @Composable
-internal fun SidebarNavigation(current: Page, style: NavStyle, onSelect: (Page) -> Unit) {
-    val pages = remember { Page.entries.filter { it.inTabs } }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = pages.indexOf(current).coerceAtLeast(0))
-    val palette = LocalPalette.current
-    val motion = LocalInterfaceMotion.current
+internal fun SidebarNavigation(
+    current: Page,
+    style: NavStyle,
+    layout: NavLayout,
+    compactConfig: String?,
+    onSelect: (Page) -> Unit
+) {
+    val compact = remember(compactConfig) { CompactNavigation.read(compactConfig) }
+    val pages: List<Page?> = if (layout == NavLayout.COMPACT) {
+        compact.pinned + if (compact.more.isNotEmpty()) listOf(null) else emptyList()
+    } else Page.entries.filter { it.inTabs }
+    val currentIndex = pages.indexOf(current).takeIf { it >= 0 } ?: pages.indexOf(null)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
+    val classic = layout == NavLayout.CLASSIC
 
-    LaunchedEffect(current) {
-        val index = pages.indexOf(current)
-        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-            list.scrollToItem(index)
+    LaunchedEffect(currentIndex, classic) {
+        if (classic && currentIndex >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == currentIndex }) {
+            list.scrollToItem(currentIndex)
         }
     }
     BoxWithConstraints {
@@ -161,50 +172,102 @@ internal fun SidebarNavigation(current: Page, style: NavStyle, onSelect: (Page) 
             else -> 96.dp
         }
         val navShape = shape()
-        Box(
-            Modifier.width(width).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp)
+        BoxWithConstraints(
+            Modifier.width(width).fillMaxHeight().padding(horizontal = 4.dp, vertical = 8.dp)
                 .clip(navShape).border(1.dp, Base.border, navShape)
         ) {
             FrostedBackdrop(Modifier.matchParentSize(), tint = 0.52f)
-            LazyColumn(
-                modifier = Modifier.fillMaxHeight().fillMaxWidth().padding(3.dp).fadeScrollEdges(
-                    fromStart = {
-                        if (list.firstVisibleItemIndex > 0) Float.MAX_VALUE else list.firstVisibleItemScrollOffset.toFloat()
-                    },
-                    fromEnd = { if (list.canScrollForward) Float.MAX_VALUE else 0f }
-                ),
-                state = list,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                items(pages, key = { it.name }) { page ->
-                    val selected = page == current
-                    val color by animateColorAsState(
-                        if (selected) palette.button else Color.Transparent,
-                        if (motion) tween(180) else snap(),
-                        label = "sidebar selection"
-                    )
-                    val tint = if (selected && LocalThemeName.current == ThemeName.HOLO) palette.link else Color.White
-                    Column(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape(0.7f))
-                            .background(color)
-                            .selectable(selected = selected, role = Role.Tab) { onSelect(page) }
-                            .semantics { contentDescription = page.title }
-                            .padding(horizontal = 2.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        TabIcon(page, tint, 22.dp)
-                        if (style == NavStyle.LABELS) {
-                            Text(
-                                page.title,
-                                color = tint,
-                                style = MaterialTheme.typography.labelSmall,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+            if (classic) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(3.dp).fadeScrollEdges(
+                        fromStart = {
+                            if (list.firstVisibleItemIndex > 0) Float.MAX_VALUE else list.firstVisibleItemScrollOffset.toFloat()
+                        },
+                        fromEnd = { if (list.canScrollForward) Float.MAX_VALUE else 0f }
+                    ),
+                    state = list,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    items(pages, key = { it?.name ?: "more" }) { page ->
+                        SidebarTab(page, page == current, style, compact.more, onSelect,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
+                    }
+                }
+            } else {
+                val slotHeight = (maxHeight - 6.dp) / pages.size
+                Column(Modifier.fillMaxSize().padding(3.dp)) {
+                    pages.forEachIndexed { index, page ->
+                        key(page) {
+                            SidebarTab(page, index == currentIndex, style, compact.more, onSelect,
+                                modifier = Modifier.weight(1f).fillMaxWidth(), slotHeight = slotHeight)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarTab(
+    page: Page?,
+    selected: Boolean,
+    style: NavStyle,
+    more: List<Page>,
+    onSelect: (Page) -> Unit,
+    modifier: Modifier,
+    slotHeight: Dp? = null
+) {
+    val palette = LocalPalette.current
+    val motion = LocalInterfaceMotion.current
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val color by animateColorAsState(
+        if (selected) palette.button else Color.Transparent,
+        if (motion) tween(180) else snap(),
+        label = "sidebar selection"
+    )
+    val tint = if (selected && LocalThemeName.current == ThemeName.HOLO) palette.link else Color.White
+    val title = page?.title ?: "More"
+    val showLabels = style == NavStyle.LABELS
+    val showIcon = !showLabels || slotHeight == null || slotHeight >= 56.dp
+    val iconSize = slotHeight?.let { (it - 8.dp).coerceIn(12.dp, 22.dp) } ?: 22.dp
+    Box(
+        modifier.clip(shape(0.7f)).background(color)
+            .selectable(selected = selected, role = Role.Tab) {
+                if (page == null) menuOpen = true else onSelect(page)
+            }
+            .semantics { contentDescription = title },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = if (slotHeight == null) 8.dp else 1.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (showIcon) TabIcon(page, tint, iconSize)
+            if (showLabels) {
+                val scale = if (slotHeight != null && slotHeight < 36.dp) (slotHeight / 36.dp).coerceIn(0.7f, 1f) else 1f
+                Text(
+                    title,
+                    color = tint,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * scale),
+                    textAlign = TextAlign.Center,
+                    maxLines = if (slotHeight != null && slotHeight < 36.dp) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (page == null) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                more.forEach { tool ->
+                    DropdownMenuItem(
+                        text = { Text(tool.title) },
+                        leadingIcon = { TabIcon(tool, MaterialTheme.colorScheme.onSurface, 19.dp) },
+                        onClick = {
+                            menuOpen = false
+                            onSelect(tool)
+                        }
+                    )
                 }
             }
         }

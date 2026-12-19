@@ -2,18 +2,13 @@ package dev.aurora.toolkit.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -24,15 +19,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.aurora.toolkit.BuildConfig
 import dev.aurora.toolkit.ToolkitViewModel
-import dev.aurora.toolkit.data.NavPosition
 
 enum class Page(val title: String, val description: String, val tool: Boolean) {
     HOME("Home", "Access and connected phones", false),
@@ -65,26 +59,32 @@ const val CURRENT_APP_VERSION = BuildConfig.VERSION_NAME
 fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var lastTab by rememberSaveable { mutableStateOf(Page.HOME) }
+    var lastDetail by rememberSaveable { mutableStateOf(Page.SOFTWARE_UPDATE) }
+    fun navigate(destination: Page) {
+        if (destination.inTabs) lastTab = destination else lastDetail = destination
+        page = destination
+    }
     var changelogCloses by rememberSaveable { mutableIntStateOf(0) }
     var arcadeOpen by rememberSaveable { mutableStateOf(false) }
     var appsBack by rememberSaveable { mutableStateOf(Page.APPS) }
     fun openApps(from: Page, destination: Page) {
         appsBack = from
         vm.loadInstalledApps()
-        page = destination
+        navigate(destination)
     }
     val view = LocalView.current
     val keepOn = settings.keepAwakeWhileFlashing && vm.flashRunning
 
     LaunchedEffect(deviceRequests) {
         if (deviceRequests > 0) {
-            page = Page.DEVICE
+            navigate(Page.DEVICE)
             vm.selectTarget(dev.aurora.toolkit.core.Target.Local)
         }
     }
     LaunchedEffect(batteryRequests) {
         if (batteryRequests > 0) {
-            page = Page.BATTERY
+            navigate(Page.BATTERY)
             vm.selectTarget(dev.aurora.toolkit.core.Target.Local)
         }
     }
@@ -98,12 +98,12 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
     }
 
     BackHandler(enabled = page != Page.HOME) {
-        page = when (page) {
+        navigate(when (page) {
             Page.SOFTWARE_UPDATE -> Page.SETTINGS
             Page.ABOUT_VERSION -> Page.SOFTWARE_UPDATE
             Page.APP_MANAGER, Page.APP_LAUNCHER -> appsBack
             else -> Page.HOME
-        }
+        })
     }
 
     ToolkitTheme(settings) {
@@ -146,33 +146,31 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
             if (page == Page.APP_MANAGER || page == Page.APP_LAUNCHER) {
                 FrostedBackdrop(Modifier.matchParentSize(), tint = 0.74f)
             }
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                val duration = if (settings.animations) 260 else 0
-                if (settings.navPosition == NavPosition.TOP) {
-                    AnimatedVisibility(
-                        visible = page.inTabs, enter = fadeIn(tween(duration)), exit = fadeOut(tween(duration))
-                    ) { HorizontalNavigation(page, settings.navStyle, settings.navLayout, settings.compactNavigation) { page = it } }
-                }
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                    AnimatedVisibility(
-                        visible = settings.navPosition == NavPosition.SIDEBAR && page.inTabs,
-                        enter = fadeIn(tween(duration)),
-                        exit = fadeOut(tween(duration))
-                    ) {
-                        SidebarNavigation(page, settings.navStyle) { page = it }
-                    }
+            val duration = if (settings.animations) 260 else 0
+            val pageState = rememberSaveableStateHolder()
+            AnimatedContent(
+                targetState = page.inTabs,
+                transitionSpec = {
+                    val sign = if (targetState) -1 else 1
+                    (fadeIn(tween(duration)) + slideInVertically(tween(duration)) { sign * it / 32 })
+                        .togetherWith(fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { -sign * it / 48 })
+                },
+                label = "page layout",
+                modifier = Modifier.fillMaxSize().safeDrawingPadding()
+            ) { hasTabs ->
+                val active = if (hasTabs) lastTab else lastDetail
+                NavigationScaffold(active, settings, onSelect = ::navigate) {
                     AnimatedContent(
-                        targetState = page,
+                        targetState = active,
                         transitionSpec = {
-                            val sign = if (targetState.inTabs && !initialState.inTabs) -1 else 1
-                            (fadeIn(tween(duration)) + slideInVertically(tween(duration)) { sign * it / 32 })
-                                .togetherWith(fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { -sign * it / 48 })
+                            (fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 48 })
+                                .togetherWith(fadeOut(tween(duration / 2)) + slideOutVertically(tween(duration / 2)) { -it / 48 })
                         },
                         label = "page",
-                        modifier = Modifier.weight(1f).fillMaxSize()
+                        modifier = Modifier.fillMaxSize()
                     ) { current ->
                         when (current) {
-                            Page.HOME -> HomePage(vm) { page = it }
+                            Page.HOME -> HomePage(vm, ::navigate)
                             Page.DEVICE -> DevicePage(vm)
                             Page.BATTERY -> BatteryPage(vm)
                             Page.SHIZUKU -> ShizukuPage()
@@ -187,18 +185,13 @@ fun ToolkitRoot(batteryRequests: Int = 0, deviceRequests: Int = 0, vm: ToolkitVi
                             Page.SCREENTEST -> ScreenTestPage()
                             Page.WATEREJECT -> WaterEjectPage(vm)
                             Page.TERMINAL -> TerminalPage(vm)
-                            Page.SETTINGS -> SettingsPage(vm) { page = it }
-                            Page.SOFTWARE_UPDATE -> SoftwareUpdatePage(vm, { page = Page.SETTINGS }, { page = Page.ABOUT_VERSION })
-                            Page.ABOUT_VERSION -> AboutVersionPage { page = Page.SOFTWARE_UPDATE }
+                            Page.SETTINGS -> pageState.SaveableStateProvider(Page.SETTINGS.name) { SettingsPage(vm, ::navigate) }
+                            Page.SOFTWARE_UPDATE -> SoftwareUpdatePage(vm, { navigate(Page.SETTINGS) }, { navigate(Page.ABOUT_VERSION) })
+                            Page.ABOUT_VERSION -> AboutVersionPage { navigate(Page.SOFTWARE_UPDATE) }
                             Page.APP_MANAGER, Page.APP_LAUNCHER ->
-                                DebloatPage(vm, launcherOnly = current == Page.APP_LAUNCHER) { page = appsBack }
+                                DebloatPage(vm, launcherOnly = current == Page.APP_LAUNCHER) { navigate(appsBack) }
                         }
                     }
-                }
-                if (settings.navPosition == NavPosition.BOTTOM) {
-                    AnimatedVisibility(
-                        visible = page.inTabs, enter = fadeIn(tween(duration)), exit = fadeOut(tween(duration))
-                    ) { HorizontalNavigation(page, settings.navStyle, settings.navLayout, settings.compactNavigation, modifier = Modifier.padding(bottom = 6.dp)) { page = it } }
                 }
             }
         }

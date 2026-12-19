@@ -1,5 +1,14 @@
 # Beta changelog
 
+## v2.6-beta.2
+
+- Added automatic hiding for top, bottom, and sidebar navigation. Reveal the bar with its edge menu button; it closes after selecting a page.
+- Added left and right sidebar placement, with the right side selected by default. Sidebar supports Single-Line (Fit All), Classic (Scrolling), and the customizable Compact (More menu) layout.
+- Reworked navigation placement and fullscreen transitions so the bar expands and contracts smoothly. Returning from Software Update restores the previous Settings scroll position.
+- Added a Software Update banner with version information and the selected release's GitHub changelog. Removed stale Continue Update entries for already-installed packages.
+- Added a Report bug shortcut at the bottom of Home and View source code under About & Updates.
+- The new-version changelog includes both v2.6-beta.2 and v2.6-beta.1.
+
 ## v2.6-beta.1
 
 - Added a vertically scrolling Sidebar navigation position with icon and label styles for phones and tablets.

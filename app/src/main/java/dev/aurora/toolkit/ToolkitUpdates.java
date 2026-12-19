@@ -29,10 +29,16 @@ public final class ToolkitUpdates {
     public static final class Result {
         public final String note;
         public final String downloadUrl;
+        public final Release release;
 
         Result(String note, String downloadUrl) {
+            this(note, downloadUrl, null);
+        }
+
+        Result(String note, String downloadUrl, Release release) {
             this.note = note;
             this.downloadUrl = downloadUrl;
+            this.release = release;
         }
     }
 
@@ -87,11 +93,13 @@ public final class ToolkitUpdates {
         private final Version version;
         public final String versionName;
         public final String downloadUrl;
+        public final String notes;
 
-        private Release(Version version, String downloadUrl) {
+        private Release(Version version, String downloadUrl, String notes) {
             this.version = version;
             this.versionName = version.toString();
             this.downloadUrl = downloadUrl;
+            this.notes = notes;
         }
     }
 
@@ -119,9 +127,9 @@ public final class ToolkitUpdates {
             Version version = release.version;
             if (version.beta != beta) continue;
             int comparison = version.compareTo(installed);
-            if (comparison == 0) return new Result("You already have the latest " + channel + " version (" + version + ").", null);
-            if (comparison < 0) return new Result("GitHub’s latest " + channel + " version (" + version + ") is older than this build.", null);
-            return new Result("Found " + version + ". Preparing the update…", release.downloadUrl);
+            if (comparison == 0) return new Result("You already have the latest " + channel + " version (" + version + ").", null, release);
+            if (comparison < 0) return new Result("GitHub’s latest " + channel + " version (" + version + ") is older than this build.", null, release);
+            return new Result("Found " + version + ". Preparing the update…", release.downloadUrl, release);
         }
         return new Result("No .atk file found on the " + channel + " channel.", null);
     }
@@ -140,6 +148,8 @@ public final class ToolkitUpdates {
             boolean prerelease = release.optBoolean("prerelease");
             Version releaseVersion = Version.parse(release.optString("name"));
             if (releaseVersion == null) releaseVersion = Version.parse(release.optString("tag_name"));
+            String notes = release.optString("body", "").trim();
+            if (notes.length() > 16_384) notes = notes.substring(0, 16_384);
             JSONArray assets = release.optJSONArray("assets");
             if (assets == null) continue;
             for (int j = 0; j < assets.length(); j++) {
@@ -154,7 +164,7 @@ public final class ToolkitUpdates {
                 if (prerelease && !version.beta) {
                     version = new Version(version.major, version.minor, version.patch, true, 0);
                 }
-                files.putIfAbsent(version, new Release(version, url));
+                files.putIfAbsent(version, new Release(version, url, notes));
             }
         }
         return new ArrayList<>(files.values());

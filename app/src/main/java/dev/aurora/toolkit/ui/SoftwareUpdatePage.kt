@@ -2,6 +2,7 @@ package dev.aurora.toolkit.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,11 +27,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -135,6 +139,10 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
                     }
                 }
 
+                vm.updateRelease?.let { release ->
+                    UpdateReleaseBanner(release, available = vm.updateDownloadUrl != null)
+                }
+
                 GlassCard(title = "Update status") {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(vm.updateResultNote ?: "Open the update menu to check GitHub or install a signed update file.",
@@ -166,6 +174,49 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun UpdateReleaseBanner(release: ToolkitUpdates.Release, available: Boolean) {
+    val palette = LocalPalette.current
+    var expanded by rememberSaveable(release.versionName) { mutableStateOf(available) }
+    val lines = remember(release.notes) {
+        release.notes.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    }
+    GlassCard {
+        Column(
+            Modifier.fillMaxWidth().clip(shape()).background(
+                Brush.horizontalGradient(listOf(palette.button, palette.link.copy(alpha = 0.30f)))
+            ).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(if (available) "Update available" else "Latest channel release", color = Color.White,
+                style = MaterialTheme.typography.labelLarge)
+            Text(release.versionName, preserveCase = true, color = Color.White,
+                style = MaterialTheme.typography.headlineMedium)
+        }
+        SiteButton(
+            if (expanded) "Hide update changes" else "What's new?",
+            { expanded = !expanded },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (expanded) {
+            if (lines.isEmpty()) {
+                Muted("No release notes were provided.")
+            } else {
+                lines.forEach { line ->
+                    val clean = line.trimStart('#').trim().removePrefix("- ").removePrefix("* ")
+                        .replace("**", "").replace("`", "")
+                    if (line.startsWith("#")) {
+                        Text(clean, preserveCase = true, style = MaterialTheme.typography.titleSmall)
+                    } else {
+                        val bullet = if (line.startsWith("- ") || line.startsWith("* ")) "• " else ""
+                        Text(bullet + clean, preserveCase = true, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         }
     }
 }

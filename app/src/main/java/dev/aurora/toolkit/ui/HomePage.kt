@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.core.RootState
@@ -28,6 +29,7 @@ import dev.aurora.toolkit.core.ShizukuState
 @Composable
 fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val shizuku by vm.access.shizuku.collectAsStateWithLifecycle()
     val root by vm.access.root.collectAsStateWithLifecycle()
     val backend by vm.activeBackend.collectAsStateWithLifecycle()
@@ -116,6 +118,11 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
                 }
             }
         }
+        SiteButton(
+            "Report bug",
+            { uriHandler.openUri("https://github.com/jadeboreal/auroras-toolkit/issues") },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

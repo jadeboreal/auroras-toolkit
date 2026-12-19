@@ -28,6 +28,7 @@ import dev.aurora.toolkit.core.ToolSource
 import dev.aurora.toolkit.data.Keys
 import dev.aurora.toolkit.data.AppFont
 import dev.aurora.toolkit.data.NavStyle
+import dev.aurora.toolkit.data.SidebarSide
 import dev.aurora.toolkit.data.NavPosition
 import dev.aurora.toolkit.data.NavLayout
 import dev.aurora.toolkit.data.ThemeName
@@ -36,6 +37,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
     val confirm = rememberConfirmState()
     var pendingTool by remember { mutableStateOf<Tool?>(null) }
 
@@ -92,18 +94,29 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 label = { it.label },
                 onSelect = { vm.set(Keys.NAV_POSITION, it.name) }
             )
-            if (settings.navPosition != NavPosition.SIDEBAR) {
-                ChoiceRow(
-                    title = "Tab bar layout",
-                    options = NavLayout.values().toList(),
-                    selected = settings.navLayout,
-                    label = { it.label },
-                    onSelect = { vm.set(Keys.NAV_LAYOUT, it.name) }
-                )
-                if (settings.navLayout == NavLayout.COMPACT) {
-                    CompactNavigationSettings(settings.compactNavigation) { vm.set(Keys.COMPACT_NAVIGATION, it) }
-                }
+            ChoiceRow(
+                title = "Sidebar side",
+                options = SidebarSide.entries,
+                selected = settings.sidebarSide,
+                label = { it.label },
+                onSelect = { vm.set(Keys.SIDEBAR_SIDE, it.name) }
+            )
+            ChoiceRow(
+                title = "Tab bar layout",
+                options = NavLayout.entries,
+                selected = settings.navLayout,
+                label = { it.label },
+                onSelect = { vm.set(Keys.NAV_LAYOUT, it.name) }
+            )
+            if (settings.navLayout == NavLayout.COMPACT) {
+                CompactNavigationSettings(settings.compactNavigation) { vm.set(Keys.COMPACT_NAVIGATION, it) }
             }
+            SwitchSetting(
+                title = "Automatically hide sidebar / tab bar",
+                description = "Open navigation using the menu icon at its selected edge.",
+                checked = settings.autoHideNavigation,
+                onChange = { vm.set(Keys.AUTO_HIDE_NAVIGATION, it) }
+            )
             SwitchSetting("Interface animations", settings.animations, { vm.set(Keys.ANIMATIONS, it) })
             SwitchSetting(
                 title = "Show descriptions",
@@ -208,6 +221,11 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
             SiteButton(
                 text = "Changelog",
                 onClick = { vm.openChangelog(fullHistory = true) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            SiteButton(
+                text = "View source code",
+                onClick = { uriHandler.openUri("https://github.com/jadeboreal/auroras-toolkit") },
                 modifier = Modifier.fillMaxWidth()
             )
         }

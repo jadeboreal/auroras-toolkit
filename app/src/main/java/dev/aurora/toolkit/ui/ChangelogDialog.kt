@@ -38,8 +38,15 @@ internal fun ChangelogDialog(fullHistory: Boolean, channel: UpdateChannel, onDis
         val beta = if (channel == UpdateChannel.BETA || !fullHistory) assets.releaseNotes("CHANGELOG-BETA.md") else emptyList()
         if (fullHistory) {
             stable + beta
+        } else if ("-beta." in CURRENT_APP_VERSION) {
+            val series = CURRENT_APP_VERSION.substringBefore("-beta.") + "-beta."
+            val current = CURRENT_APP_VERSION.substringAfter("-beta.").toIntOrNull() ?: 0
+            beta.filter { note ->
+                note.title.startsWith(series) &&
+                    note.title.removePrefix(series).toIntOrNull()?.let { it <= current } == true
+            }.ifEmpty { listOf(stable.first()) }
         } else {
-            listOf((stable + beta).firstOrNull { it.title == CURRENT_APP_VERSION } ?: stable.first())
+            listOf(stable.firstOrNull { it.title == CURRENT_APP_VERSION } ?: stable.first())
         }
     }
 

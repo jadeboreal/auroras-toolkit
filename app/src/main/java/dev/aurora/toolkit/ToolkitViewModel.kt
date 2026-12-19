@@ -725,15 +725,21 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         private set
     var updateDownloadUrl by mutableStateOf<String?>(null)
         private set
+    var updateRelease by mutableStateOf<ToolkitUpdates.Release?>(null)
+        private set
 
     fun checkForUpdates(context: Context, downloadIfNew: Boolean = true) {
         if (updateChecking || updateDownloading) return
         updateChecking = true
         updateResultNote = null
         updateDownloadUrl = null
+        updateRelease = null
         val current = settings.value
         viewModelScope.launch {
             try {
+                updatePending = withContext(Dispatchers.IO) {
+                    ToolkitUpdateInstaller.hasPending(context.applicationContext, current.allowUpdateDowngrade)
+                }
                 val result = withContext(Dispatchers.IO) {
                     ToolkitUpdates.check(
                         current.updateChannel == dev.aurora.toolkit.data.UpdateChannel.BETA,
@@ -742,6 +748,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                 }
                 updateResultNote = result.note
                 updateDownloadUrl = result.downloadUrl
+                updateRelease = result.release
             } finally {
                 updateChecking = false
             }
@@ -759,7 +766,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         updateResultNote = "Downgrade cancelled."
     }
 
-    var updatePending by mutableStateOf(ToolkitUpdateInstaller.hasPending(application))
+    var updatePending by mutableStateOf(false)
         private set
 
     fun downloadAndInstallUpdate(context: Context) {
@@ -802,7 +809,9 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             } catch (error: Exception) {
                 updateResultNote = "Could not open update: ${error.message}"
             } finally {
-                updatePending = ToolkitUpdateInstaller.hasPending(app)
+                updatePending = withContext(Dispatchers.IO) {
+                    ToolkitUpdateInstaller.hasPending(app, settings.value.allowUpdateDowngrade)
+                }
                 updateDownloading = false
             }
         }
