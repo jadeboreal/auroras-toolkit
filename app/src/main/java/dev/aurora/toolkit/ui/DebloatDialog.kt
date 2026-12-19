@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
@@ -276,7 +275,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
         )
     }
     if (showLog) {
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = { showLog = false },
             title = { Text("App Manager log") },
             text = { LogView(vm.debloatLog, settings.terminalFontSize, maxHeight = 240.dp) },

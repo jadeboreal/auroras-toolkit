@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +54,7 @@ internal fun CompactNavigationSettings(value: String?, change: (String) -> Unit)
         val index = items.indexOf(page)
         return items.toMutableList().apply { add(index + step, removeAt(index)) }
     }
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = { open = false },
         title = { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Compact menu", Modifier.weight(1f))

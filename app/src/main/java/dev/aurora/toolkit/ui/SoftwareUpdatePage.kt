@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -62,7 +61,7 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
     }
 
     vm.downgradeRequest?.let { update ->
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = vm::dismissDowngrade,
             title = { Text("Downgrade to ${update.incoming}?") },
             text = { Text("Installed version is ${update.installed}. Older builds may have trouble reading newer settings. Android may block this downgrade.") },
@@ -83,7 +82,7 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
     }
 
     if (releasesOpen) {
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = { releasesOpen = false },
             title = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -238,7 +237,7 @@ private fun DowngradePicker(
     }
     val loaded = result
     val releases = loaded?.getOrNull().orEmpty()
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

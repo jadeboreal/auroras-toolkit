@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -73,7 +72,7 @@ internal fun AccentSettings(color: String?, onColorChange: (String?) -> Unit) {
     if (editing) {
         var draft by rememberSaveable { mutableStateOf(color.orEmpty()) }
         val normalized = normalizeAccentColor(draft)
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("Custom accent color") },
             text = {

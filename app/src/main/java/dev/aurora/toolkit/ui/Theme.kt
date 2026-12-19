@@ -337,7 +337,8 @@ fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Uni
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
         }
-        CompositionLocalProvider(LocalWallpaperScene provides WallpaperScene(wallpaper, viewport, settings.wallpaperDim, backdrop)) {
+        val texture = rememberFrostTexture(wallpaper, viewport, background, settings.wallpaperBlur)
+        CompositionLocalProvider(LocalWallpaperScene provides WallpaperScene(texture, viewport, background, settings.wallpaperDim, backdrop)) {
             content()
         }
     }

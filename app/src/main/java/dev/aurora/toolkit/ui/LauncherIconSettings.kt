@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,7 +35,7 @@ internal fun LauncherIconSettings(vm: ToolkitViewModel) {
     InfoRow("App icon", vm.launcherIcon.label)
     vm.launcherIconNote?.let { Muted(it) }
     if (open) {
-        AlertDialog(
+        FrostedAlertDialog(
             onDismissRequest = { open = false },
             title = { Text("Change icon") },
             text = {

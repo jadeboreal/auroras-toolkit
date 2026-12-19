@@ -1,5 +1,11 @@
 # Beta changelog
 
+## v2.6-beta.3
+
+- Standardized frosted wallpaper surfaces across page cards, headers, navigation bars, and full-screen app management. They share one downsampled blur texture, while flat themes retain their solid surfaces.
+- Added native blur behind dialogs on compatible Android devices and a stronger dim fallback whenever window blur is unavailable.
+- Placed Report bug and Request feature side by side at the bottom of Home. Feature requests open a prefilled GitHub issue.
+
 ## v2.6-beta.2
 
 - Added automatic hiding for top, bottom, and sidebar navigation. Reveal the bar with its edge menu button; it closes after selecting a page.

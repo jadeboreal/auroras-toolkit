@@ -6,6 +6,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
@@ -118,11 +121,21 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
                 }
             }
         }
-        SiteButton(
-            "Report bug",
-            { uriHandler.openUri("https://github.com/jadeboreal/auroras-toolkit/issues") },
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SiteButton(
+                "Report bug",
+                { uriHandler.openUri("https://github.com/jadeboreal/auroras-toolkit/issues") },
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+            )
+            SiteButton(
+                "Request feature",
+                { uriHandler.openUri("https://github.com/jadeboreal/auroras-toolkit/issues/new?title=Feature%20request%3A%20") },
+                modifier = Modifier.weight(1.15f).fillMaxHeight().heightIn(min = 48.dp)
+            )
+        }
     }
 }
 

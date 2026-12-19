@@ -1,9 +1,8 @@
 package dev.aurora.toolkit.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -13,79 +12,77 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import kotlin.math.roundToInt
 
-internal data class WallpaperScene(val image: Any?, val viewport: IntSize, val dim: Float, val gradient: Brush?)
+internal data class WallpaperScene(
+    val texture: ImageBitmap?,
+    val viewport: IntSize,
+    val background: Color,
+    val dim: Float,
+    val gradient: Brush?
+)
 
-internal val LocalWallpaperScene = staticCompositionLocalOf { WallpaperScene(null, IntSize.Zero, 0f, null) }
+internal val LocalWallpaperScene = staticCompositionLocalOf { WallpaperScene(null, IntSize.Zero, Color.Black, 0f, null) }
 
 @Composable
-internal fun FrostedBackdrop(modifier: Modifier = Modifier, tint: Float = 0.60f) {
+internal fun FrostedBackdrop(
+    modifier: Modifier = Modifier,
+    tint: Float = 0.62f,
+    surface: Color = LocalPalette.current.primary
+) {
     val scene = LocalWallpaperScene.current
-    val surface = MaterialTheme.colorScheme.background
     var origin by remember { mutableStateOf(IntOffset.Zero) }
-    Layout(
-        modifier = modifier.clipToBounds().onGloballyPositioned { coordinates ->
+    Spacer(
+        modifier.clipToBounds().onGloballyPositioned { coordinates ->
             val position = coordinates.positionInRoot()
             if (position.x.isFinite() && position.y.isFinite()) {
                 origin = IntOffset(position.x.roundToInt(), position.y.roundToInt())
             }
-        },
-        content = {
-            val gradient = scene.gradient
-            val wallpaper = scene.image
-            when {
-                wallpaper != null -> AsyncImage(
-                    model = wallpaper,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().blur(28.dp)
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(Color.Black.copy(alpha = scene.dim))
-                            drawRect(surface.copy(alpha = tint))
-                        }
-                )
-                gradient != null -> androidx.compose.foundation.layout.Box(
-                    Modifier.fillMaxSize().background(surface).background(gradient).blur(28.dp)
-                        .drawWithContent { drawContent(); drawRect(surface.copy(alpha = tint)) }
-                )
-                else -> androidx.compose.foundation.layout.Box(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
-                )
+        }.drawBehind {
+            val viewport = scene.viewport
+            val texture = scene.texture
+            drawRect(surface.copy(alpha = 1f))
+            if (viewport.width > 0 && viewport.height > 0) {
+                if (texture != null) {
+                    drawImage(
+                        texture,
+                        dstOffset = IntOffset(-origin.x, -origin.y),
+                        dstSize = viewport,
+                        filterQuality = FilterQuality.Medium
+                    )
+                    drawRect(Color.Black.copy(alpha = scene.dim))
+                    drawRect(surface.copy(alpha = tint))
+                } else if (scene.gradient != null) {
+                    drawRect(scene.background)
+                    translate(left = -origin.x.toFloat(), top = -origin.y.toFloat()) {
+                        drawRect(scene.gradient, size = Size(viewport.width.toFloat(), viewport.height.toFloat()))
+                    }
+                    drawRect(surface.copy(alpha = tint))
+                }
             }
         }
-    ) { children, constraints ->
-        val viewport = scene.viewport
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else viewport.width.coerceAtLeast(constraints.minWidth)
-        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else viewport.height.coerceAtLeast(constraints.minHeight)
-        val child = children.single().measure(Constraints.fixed(
-            viewport.width.coerceAtLeast(width), viewport.height.coerceAtLeast(height)
-        ))
-        layout(width, height) { child.place(-origin.x, -origin.y) }
-    }
+    )
 }
 
 internal fun Modifier.fadeScrollEdges(fromStart: () -> Float, fromEnd: () -> Float): Modifier =

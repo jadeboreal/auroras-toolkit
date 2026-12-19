@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -138,42 +137,40 @@ fun GlassCard(
     val isMaterialTheme = themeName == ThemeName.MATERIAL_EXPRESSIVE
     val resize = if (LocalInterfaceMotion.current && !LocalNavigationResizing.current) Modifier.animateContentSize(tween(220)) else Modifier
 
-    val backgroundModifier = if (isMaterialTheme) {
-        Modifier
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), cardShape)
-    } else if (themeName in setOf(ThemeName.AURORA, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS)) {
-        Modifier.background(palette.primary.copy(alpha = opacity))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.38f), cardShape)
-    } else if (themeName == ThemeName.METRO || themeName == ThemeName.HOLO) {
-        Modifier.background(palette.primary)
-    } else {
-        Modifier
-            .background(Color.Black.copy(alpha = 0.22f * opacity))
-            .background(palette.primary.copy(alpha = (palette.primary.alpha * opacity).coerceIn(0f, 1f)))
-            .border(1.dp, Base.border, cardShape)
-    }
+    val flatTheme = themeName == ThemeName.METRO || themeName == ThemeName.HOLO
+    val surface = if (isMaterialTheme) MaterialTheme.colorScheme.surfaceVariant else palette.primary
+    val border = if (isMaterialTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else Base.border
 
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .then(backgroundModifier)
+    Box(
+        modifier.fillMaxWidth().clip(cardShape)
+            .then(if (flatTheme) Modifier else Modifier.border(1.dp, border, cardShape))
             .then(resize)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (title != null) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isMaterialTheme) MaterialTheme.colorScheme.onSurfaceVariant else Base.text
+        if (flatTheme) {
+            Box(Modifier.matchParentSize().background(surface))
+        } else {
+            FrostedBackdrop(
+                Modifier.matchParentSize(),
+                tint = if (isMaterialTheme) 0.86f else opacity,
+                surface = surface
             )
-            HorizontalDivider(color = if (isMaterialTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.25f) else Color(0x14FFFFFF))
         }
-        content()
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (title != null) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isMaterialTheme) MaterialTheme.colorScheme.onSurfaceVariant else Base.text
+                )
+                HorizontalDivider(color = if (isMaterialTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.25f) else Color(0x14FFFFFF))
+            }
+            content()
+        }
     }
 }
 
@@ -410,7 +407,7 @@ fun rememberConfirmState(): ConfirmState = remember { ConfirmState() }
 fun ConfirmHost(state: ConfirmState) {
     val pending = state.pending ?: return
     val palette = LocalPalette.current
-    AlertDialog(
+    FrostedAlertDialog(
         onDismissRequest = { state.pending = null },
         containerColor = MaterialTheme.colorScheme.surface,
         shape = shape(),
