@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.6
+
+- Added left or right sidebar navigation with icon and label styles and Single-Line, Classic, and Compact layouts. Automatically hide any navigation bar and reveal it with its edge menu button.
+- Improved navigation transitions and preserved the Settings scroll position when returning from Software Update.
+- Added Change icon in Appearance with Aurora, Ocean, Violet and Terminal adaptive launcher icons, including themed monochrome artwork.
+- Added phone shell presets for Android animation tiers, supported window blur, dark mode, rotation, adaptive brightness, screen timeout, touch indicators and pointer location.
+- Added Software Update banners with release details. Tap the banner seven times to unlock Beta updates; Stable is the default until unlocked.
+- Added consistent frosted cards with 6 dp blur, shared wallpaper textures, and native dialog blur on supported devices.
+- Added Report bug and Request feature side by side on Home and View source code under About & Updates.
+- Moved the compact Shizuku status, Refresh and Built-in Shizuku controls onto one row on Home, and use Shizuku for supported system typography changes when authorized.
+- Prioritized authorized shell battery diagnostics on the Battery page and widgets. Unavailable capacity and cycle readings remain identified as unavailable.
+- Added a kernel version advisory check against numerical CISA known-exploited vulnerability records. Upstream version matches are potential indicators; vendor backports and kernel configuration can affect applicability.
+
 ## v2.5
 
 - Added **Search APK online** to Install. Search the web or F-Droid by app name or package ID, then select the downloaded file in Toolkit.

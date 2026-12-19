@@ -1,6 +1,7 @@
 package dev.aurora.toolkit.ui
 
 import android.os.Build
+import android.system.Os
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -8,11 +9,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
+import dev.aurora.toolkit.core.KernelVulnerabilities
+import dev.aurora.toolkit.core.KernelVulnerabilityReport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DevicePage(vm: ToolkitViewModel) {
@@ -22,6 +28,14 @@ fun DevicePage(vm: ToolkitViewModel) {
     }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val imeis = vm.deviceImeis
+    val appContext = LocalContext.current.applicationContext
+    val kernel = remember { runCatching { Os.uname().release }.getOrDefault("Unknown") }
+    val vulnerabilityResult by produceState<Result<KernelVulnerabilityReport>?>(null, kernel) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { KernelVulnerabilities.assess(appContext, kernel) }
+        }
+    }
+    val vulnerability = vulnerabilityResult?.getOrNull()
 
     val root = vm.rootReport
     val knox = vm.knoxReport
@@ -51,6 +65,13 @@ fun DevicePage(vm: ToolkitViewModel) {
             InfoRow("SDK", Build.VERSION.SDK_INT.toString())
             InfoRow("Security patch", Build.VERSION.SECURITY_PATCH.ifBlank { "Unknown" })
             InfoRow("Build", Build.DISPLAY.ifBlank { "Unknown" })
+            InfoRow("Kernel", kernel, preserveCase = true)
+            InfoRow("Vulnerability", vulnerability?.label ?: if (vulnerabilityResult == null) "Checking catalog…" else "Unavailable")
+            vulnerability?.let { report ->
+                if (report.matches.isNotEmpty()) Text(report.matches.joinToString(", "), preserveCase = true,
+                    color = Base.muted, style = MaterialTheme.typography.bodySmall)
+                Muted("CISA known exploited vulnerabilities, ${report.catalogDate}. ${report.evaluated} of ${report.total} kernel advisories have comparable version data. Vendor backports and kernel configuration can change applicability.")
+            }
             Muted("Basic details, root status and Knox indicators are shown together. Some protected values may only be available with root or on supported Samsung devices.")
         }
         SiteButton(

@@ -108,20 +108,31 @@ class ToolkitWidget : AppWidgetProvider() {
             if (ids.isNotEmpty()) executor.execute { render(app, manager, ids) }
         }
 
-        private fun authorizedTemperature(context: Context): Float? = runCatching {
+        private fun <T> authorizedReading(context: Context, timeout: Long, command: String, parse: (String) -> T?): T? = runCatching {
             if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return null
             runBlocking {
-                withTimeoutOrNull(4_000) {
+                withTimeoutOrNull(timeout) {
                     if (SettingsStore(context).flow.first().backend == BackendPreference.ROOT) return@withTimeoutOrNull null
-                    val result = ShizukuBackend.run(ChipTemperature.command)
-                    if (result.ok) ChipTemperature.fromDiagnostics(result.output) else null
+                    val result = ShizukuBackend.run(command)
+                    if (result.ok) parse(result.output) else null
                 }
             }
         }.getOrNull()
 
+        private fun authorizedTemperature(context: Context): Float? =
+            authorizedReading(context, 4_000, ChipTemperature.command, ChipTemperature::fromDiagnostics)
+
+        private fun authorizedBattery(context: Context): BatterySnapshot? =
+            authorizedReading(context, 5_000, DeviceTelemetry.batteryCommand) { output ->
+                if (DeviceTelemetry.hasBatteryDiagnostics(output)) DeviceTelemetry.remoteBattery(output, "Shizuku shell") else null
+            }
+
         private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val metrics = WidgetMetric.selection(context)
-            val snapshot = WidgetReadings.read(context, metrics)
+            val local = WidgetReadings.read(context, metrics)
+            val snapshot = if (WidgetMetric.HEALTH in metrics || WidgetMetric.CYCLES in metrics) {
+                local.copy(battery = authorizedBattery(context) ?: local.battery)
+            } else local
             val system = snapshot.system
             val readings = if (WidgetMetric.SOC_TEMPERATURE in metrics && system != null && system.socTemperature == null) {
                 snapshot.copy(system = system.copy(socTemperature = authorizedTemperature(context)))

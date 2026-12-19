@@ -1,8 +1,6 @@
 package dev.aurora.toolkit.ui
 
 import android.os.Build
-import android.content.pm.PackageManager
-import dev.aurora.toolkit.core.SystemFonts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -16,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontFamily
 import dev.aurora.toolkit.core.GalaxyFont
 import dev.aurora.toolkit.core.GalaxyFonts
+import dev.aurora.toolkit.core.ShizukuState
 import dev.aurora.toolkit.data.Keys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,7 +31,9 @@ fun FontPage(vm: ToolkitViewModel) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val backend by vm.activeBackend.collectAsStateWithLifecycle()
-    val hasAccess = backend != null
+    val shizukuState by vm.access.shizuku.collectAsStateWithLifecycle()
+    val shizukuGranted = shizukuState == ShizukuState.GRANTED
+    val hasAccess = backend != null || (vm.target.isLocal && shizukuGranted)
     val canEdit = hasAccess && !vm.fontBusy
     val isSamsung = vm.target.isLocal && Build.MANUFACTURER.equals("Samsung", true)
     val fontOptions = vm.systemFonts
@@ -47,7 +48,7 @@ fun FontPage(vm: ToolkitViewModel) {
     }
     val sample = "The quick brown fox jumps over the lazy dog."
 
-    LaunchedEffect(vm.target, backend) {
+    LaunchedEffect(vm.target, backend, shizukuState) {
         vm.refreshSystemFonts()
         refreshGalaxyFonts()
     }
@@ -87,9 +88,17 @@ fun FontPage(vm: ToolkitViewModel) {
                 SiteButton("Use in Toolkit", {
                     vm.set(Keys.GALAXY_APP_FONT, selectedGalaxy)
                 }, enabled = selectedGalaxy.isEmpty() || preview != null)
-                val knoxGranted = context.checkSelfPermission(SystemFonts.KNOX_SECURITY) == PackageManager.PERMISSION_GRANTED
-                InfoRow("Knox font permission", if (knoxGranted) "Granted" else "Unavailable")
-                Muted("Samsung’s picker applies supported fonts system-wide. Toolkit can use other installed fonts when it can read their font files.")
+                InfoRow("Shizuku font access", if (shizukuGranted) "Granted" else "Unavailable")
+                val overlay = fontOptions.firstOrNull { font ->
+                    if (selectedGalaxy.isEmpty()) font.packageName == null else font.packageName == selectedGalaxy
+                }
+                if (overlay != null) {
+                    SiteButton("Apply with Shizuku", { vm.applySystemFont(overlay) },
+                        enabled = shizukuGranted && !vm.fontBusy)
+                } else {
+                    Muted("This Galaxy font has no writable Android font overlay. Samsung’s font picker is required for system-wide selection.")
+                }
+                if (shizukuGranted) Muted("System font size, bold and available Android overlays use the Shizuku shell.")
             } else if (fontOptions.isEmpty()) {
                 Muted("Font families are available here when the phone exposes Android font overlays. Other fonts are managed in the phone’s settings.")
             }

@@ -37,19 +37,21 @@ import kotlin.math.roundToInt
 
 internal data class WallpaperScene(
     val texture: ImageBitmap?,
+    val cardTexture: ImageBitmap?,
     val viewport: IntSize,
     val background: Color,
     val dim: Float,
     val gradient: Brush?
 )
 
-internal val LocalWallpaperScene = staticCompositionLocalOf { WallpaperScene(null, IntSize.Zero, Color.Black, 0f, null) }
+internal val LocalWallpaperScene = staticCompositionLocalOf { WallpaperScene(null, null, IntSize.Zero, Color.Black, 0f, null) }
 
 @Composable
 internal fun FrostedBackdrop(
     modifier: Modifier = Modifier,
     tint: Float = 0.62f,
-    surface: Color = LocalPalette.current.primary
+    surface: Color = LocalPalette.current.primary,
+    card: Boolean = false
 ) {
     val scene = LocalWallpaperScene.current
     var origin by remember { mutableStateOf(IntOffset.Zero) }
@@ -61,7 +63,7 @@ internal fun FrostedBackdrop(
             }
         }.drawBehind {
             val viewport = scene.viewport
-            val texture = scene.texture
+            val texture = if (card) scene.cardTexture else scene.texture
             drawRect(surface.copy(alpha = 1f))
             if (viewport.width > 0 && viewport.height > 0) {
                 if (texture != null) {

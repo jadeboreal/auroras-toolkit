@@ -1,0 +1,4 @@
+CISA Known Exploited Vulnerabilities Catalog, version 2026.12.18
+https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+Numerical Linux CNA version rules from the CVE Program records: https://github.com/CVEProject/cvelistV5
+Only entries with machine-readable numeric version ranges are included. Vendor backports, kernel configuration, and device-specific fixes are not assessed.

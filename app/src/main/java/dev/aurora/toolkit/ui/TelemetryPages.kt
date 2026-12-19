@@ -98,10 +98,14 @@ fun DashboardWidgets(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     val backend by vm.activeBackend.collectAsStateWithLifecycle()
     val readings by produceState<WidgetReadings?>(null, refresh, selected, backend) {
         val snapshot = withContext(Dispatchers.IO) { WidgetReadings.read(context, selected) }
-        value = snapshot
+        val shellBattery = if (snapshot.battery != null && backend != null) {
+            vm.readBattery(dev.aurora.toolkit.core.Target.Local)
+        } else snapshot.battery
+        val refreshed = snapshot.copy(battery = shellBattery)
+        value = refreshed
         val system = snapshot.system
         if (system != null && system.socTemperature == null && WidgetMetric.SOC_TEMPERATURE in selected) {
-            value = snapshot.copy(system = system.copy(socTemperature = vm.readLocalChipTemperature()))
+            value = refreshed.copy(system = system.copy(socTemperature = vm.readLocalChipTemperature()))
         }
     }
 
@@ -185,6 +189,7 @@ fun BatteryPage(vm: ToolkitViewModel) {
                 }
                 InfoRow("Battery chemistry", snapshot.technology ?: "Not reported")
                 snapshot.healthSource?.let { InfoRow("Health reading from", it) }
+                Muted(snapshot.diagnostics)
                 if (backend != null && (snapshot.healthPercent == null || snapshot.cycles == null || snapshot.designMicroAh == null)) {
                     Muted("Cycle count and design capacity depend on what the phone reports.")
                 }

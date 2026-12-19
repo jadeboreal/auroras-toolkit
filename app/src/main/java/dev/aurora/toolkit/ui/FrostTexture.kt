@@ -30,11 +30,12 @@ internal fun rememberFrostTexture(
     wallpaper: Any?,
     viewport: IntSize,
     background: Color,
-    wallpaperBlur: Float
+    wallpaperBlur: Float,
+    surfaceBlur: Float = 32f
 ): ImageBitmap? {
     val context = LocalContext.current
     val blurPixels = with(LocalDensity.current) {
-        sqrt((32f * 32f + wallpaperBlur * wallpaperBlur)).dp.toPx()
+        sqrt((surfaceBlur * surfaceBlur + wallpaperBlur * wallpaperBlur)).dp.toPx()
     }
     val texture by produceState<FrostTexture?>(null, wallpaper, viewport, background, blurPixels) {
         if (wallpaper == null || viewport.width <= 0 || viewport.height <= 0) {

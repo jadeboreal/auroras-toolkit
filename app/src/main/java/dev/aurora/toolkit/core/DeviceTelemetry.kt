@@ -113,14 +113,15 @@ object DeviceTelemetry {
 
     fun hasBatteryDiagnostics(output: String) = fields(output)["level"]?.toIntOrNull() != null
 
-    fun remoteBattery(output: String): BatterySnapshot {
+    @JvmOverloads
+    fun remoteBattery(output: String, sourceLabel: String = "ADB shell"): BatterySnapshot {
         val fields = batteryFields(output)
         fun number(key: String) = fields[key]?.toIntOrNull()
         val source = listOf("AC", "USB", "Wireless", "Dock").firstOrNull { fields["$it powered"] == "true" }
         return snapshot(number("level"), number("scale"), number("health"), number("temperature"),
             number("voltage"), number("status"), source,
             number("cycle count") ?: number("cycleCount") ?: number("mBatteryCycleCount"), fields,
-            "ADB battery diagnostics, Android Health and readable fuel-gauge files")
+            "$sourceLabel battery diagnostics, Android Health and readable fuel-gauge files")
     }
 
     private fun snapshot(
@@ -186,8 +187,8 @@ object DeviceTelemetry {
                 else -> source
             }, full, design,
             number("charge counter", "charge_counter")?.takeIf { it > 0 },
-            number("current_now")?.takeIf { it in -30_000_000..30_000_000 },
-            number("current_avg")?.takeIf { it in -30_000_000..30_000_000 },
+            number("current_now", "current now")?.takeIf { it in -30_000_000..30_000_000 },
+            number("current_avg", "current avg")?.takeIf { it in -30_000_000..30_000_000 },
             fields["technology"]?.takeIf(String::isNotBlank), healthSource, diagnostics,
             number("mSavedBatteryUsage")?.takeIf { it > 0 }, reference
         )

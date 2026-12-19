@@ -22,6 +22,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.aurora.toolkit.core.AccessManager
 import dev.aurora.toolkit.core.BackendKind
+import dev.aurora.toolkit.core.BackendPreference
 import dev.aurora.toolkit.core.Checks
 import dev.aurora.toolkit.ui.isValidImei
 import dev.aurora.toolkit.core.ConnectedDevice
@@ -403,7 +404,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     fun applyFontScale(scale: String) {
         val value = scale.toFloatOrNull()?.takeIf { it in 0.5f..2.0f } ?: return
         runFontOperation("Setting system font size") { current ->
-            runOnTarget(current, "settings --user current put system font_scale ${quote(value.toString())}")
+            runFontShell(current, "settings --user current put system font_scale ${quote(value.toString())}")
             val actual = readFontScale(current)
             check(kotlin.math.abs(actual - value) < 0.005f) { "The phone kept its previous font size." }
             if (target == current) fontScale = actual.toString()
@@ -413,7 +414,7 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
 
     fun applySystemBold(enabled: Boolean) = runFontOperation("Setting system bold") { current ->
         val adjustment = if (enabled) SystemFonts.BOLD_WEIGHT else 0
-        runOnTarget(current, "settings --user current put secure ${SystemFonts.BOLD_SETTING} $adjustment")
+        runFontShell(current, "settings --user current put secure ${SystemFonts.BOLD_SETTING} $adjustment")
         val actual = readSystemBold(current)
         if (target == current) systemBold = actual
         check(actual == enabled) { "The phone kept its previous font weight." }
@@ -426,10 +427,10 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             ?: error("This font is no longer available on the selected phone.")
         if (requested.packageName == null) {
             available.filter { it.selected }.mapNotNull { it.packageName }.forEach { name ->
-                runOnTarget(current, "cmd overlay disable --user current ${quote(name)}")
+                runFontShell(current, "cmd overlay disable --user current ${quote(name)}")
             }
         } else {
-            runOnTarget(current, "cmd overlay enable-exclusive --category --user current ${quote(requested.packageName)}")
+            runFontShell(current, "cmd overlay enable-exclusive --category --user current ${quote(requested.packageName)}")
         }
         val refreshed = readSystemFonts(current)
         if (target == current) systemFonts = refreshed
@@ -446,30 +447,41 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             fontScale = scale.toString()
             systemBold = bold
         }
-        val fonts = if (toolbox.kind() != null) readSystemFonts(current) else emptyList()
+        val fonts = if (canUseFontShell(current)) readSystemFonts(current) else emptyList()
         if (current == target) systemFonts = fonts
     }
 
     private suspend fun readFontScale(current: Target): Float {
-        if (current.isLocal && toolbox.kind() == null) {
+        if (current.isLocal && !canUseFontShell(current)) {
             return getApplication<Application>().resources.configuration.fontScale
         }
-        return runOnTarget(current, "settings --user current get system font_scale").toFloatOrNull() ?: 1f
+        return runFontShell(current, "settings --user current get system font_scale").toFloatOrNull() ?: 1f
     }
 
     private suspend fun readSystemBold(current: Target): Boolean? {
         if (current.isLocal && Build.VERSION.SDK_INT < 31) return null
-        if (!current.isLocal && (runOnTarget(current, "getprop ro.build.version.sdk").toIntOrNull() ?: 0) < 31) return null
-        val weight = if (current.isLocal && toolbox.kind() == null) {
+        if (!current.isLocal && (runFontShell(current, "getprop ro.build.version.sdk").toIntOrNull() ?: 0) < 31) return null
+        val weight = if (current.isLocal && !canUseFontShell(current)) {
             Settings.Secure.getInt(getApplication<Application>().contentResolver, SystemFonts.BOLD_SETTING, 0)
         } else {
-            runOnTarget(current, "settings --user current get secure ${SystemFonts.BOLD_SETTING}").toIntOrNull() ?: 0
+            runFontShell(current, "settings --user current get secure ${SystemFonts.BOLD_SETTING}").toIntOrNull() ?: 0
         }
         return weight > 0
     }
 
     private suspend fun readSystemFonts(current: Target) =
-        SystemFonts.parseList(runOnTarget(current, SystemFonts.listCommand))
+        SystemFonts.parseList(runFontShell(current, SystemFonts.listCommand))
+
+    private fun canUseFontShell(current: Target): Boolean =
+        toolbox.kind() != null || (current.isLocal && access.backend(BackendPreference.SHIZUKU) != null)
+
+    private suspend fun runFontShell(current: Target, command: String): String {
+        val shizuku = if (current.isLocal) access.backend(BackendPreference.SHIZUKU) else null
+        if (shizuku == null) return runOnTarget(current, command)
+        val result = shizuku.run(command)
+        check(result.ok) { result.output.ifBlank { "Shizuku command failed (${result.code})" } }
+        return result.output.trim()
+    }
 
     private fun runFontOperation(description: String, announce: Boolean = true, operation: suspend (Target) -> Unit) {
         if (fontBusy) return
@@ -491,22 +503,20 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     suspend fun readBattery(current: Target) = withContext(Dispatchers.IO) {
-        if (current.isLocal) {
-            val dump = if (toolbox.kind() != null) {
-                try {
-                    runOnTarget(current, DeviceTelemetry.batteryCommand)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    null
-                }
-            } else null
-            DeviceTelemetry.battery(getApplication<Application>(), dump)
-        } else {
-            val output = runOnTarget(current, DeviceTelemetry.batteryCommand)
-            check(DeviceTelemetry.hasBatteryDiagnostics(output)) { "The connected phone did not return battery diagnostics." }
-            DeviceTelemetry.remoteBattery(output)
+        val backend = toolbox.kind()
+        if (backend != null || !current.isLocal) {
+            try {
+                val output = runOnTarget(current, DeviceTelemetry.batteryCommand)
+                check(DeviceTelemetry.hasBatteryDiagnostics(output)) { "The phone did not return battery diagnostics." }
+                val source = if (current.isLocal) "${backend?.label ?: "Authorized"} shell" else "ADB shell"
+                return@withContext DeviceTelemetry.remoteBattery(output, source)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (!current.isLocal) throw error
+            }
         }
+        DeviceTelemetry.battery(getApplication<Application>())
     }
 
     suspend fun readHardware(current: Target) = withContext(Dispatchers.IO) {
@@ -815,6 +825,10 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                 updateDownloading = false
             }
         }
+    }
+
+    fun unlockBetaUpdates() {
+        viewModelScope.launch { store.unlockBetaUpdates() }
     }
 
     fun <T> set(key: Preferences.Key<T>, value: T) {

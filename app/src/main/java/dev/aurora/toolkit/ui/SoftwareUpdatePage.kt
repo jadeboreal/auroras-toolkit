@@ -3,6 +3,7 @@ package dev.aurora.toolkit.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +47,8 @@ import dev.aurora.toolkit.data.Keys
 import dev.aurora.toolkit.data.UpdateChannel
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import android.widget.Toast
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -55,7 +59,11 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var releasesOpen by rememberSaveable { mutableStateOf(false) }
     var downgradePickerOpen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.checkForUpdates(context, downloadIfNew = false) }
+    var bannerTaps by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(settings.updateChannel) {
+        snapshotFlow { vm.updateChecking || vm.updateDownloading }.first { !it }
+        vm.checkForUpdates(context, downloadIfNew = false)
+    }
     val pickUpdate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.updateWithFile(context, uri)
     }
@@ -91,7 +99,7 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
                 }
             },
             text = {
-                ChoiceRow("Update channel", UpdateChannel.entries, settings.updateChannel, { it.label }) {
+                ChoiceRow("Update channel", if (settings.betaUpdatesUnlocked) UpdateChannel.entries else listOf(UpdateChannel.STABLE), settings.updateChannel, { it.label }, enabled = !busy) {
                     vm.set(Keys.UPDATE_CHANNEL, it.name)
                 }
             },
@@ -138,9 +146,18 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
                     }
                 }
 
-                vm.updateRelease?.let { release ->
-                    UpdateReleaseBanner(release, available = vm.updateDownloadUrl != null)
-                }
+                UpdateReleaseBanner(
+                    vm.updateRelease,
+                    available = vm.updateDownloadUrl != null,
+                    onBannerTap = if (!settings.betaUpdatesUnlocked && !busy) ({
+                        bannerTaps++
+                        if (bannerTaps == 7) {
+                            vm.unlockBetaUpdates()
+                            bannerTaps = 0
+                            Toast.makeText(context, "Beta update channel unlocked", Toast.LENGTH_SHORT).show()
+                        }
+                    }) else null
+                )
 
                 GlassCard(title = "Update status") {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -178,24 +195,25 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
 }
 
 @Composable
-private fun UpdateReleaseBanner(release: ToolkitUpdates.Release, available: Boolean) {
+private fun UpdateReleaseBanner(release: ToolkitUpdates.Release?, available: Boolean, onBannerTap: (() -> Unit)?) {
     val palette = LocalPalette.current
-    var expanded by rememberSaveable(release.versionName) { mutableStateOf(available) }
-    val lines = remember(release.notes) {
-        release.notes.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    var expanded by rememberSaveable(release?.versionName) { mutableStateOf(available) }
+    val lines = remember(release?.notes) {
+        release?.notes.orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
     }
     GlassCard {
         Column(
             Modifier.fillMaxWidth().clip(shape()).background(
                 Brush.horizontalGradient(listOf(palette.button, palette.link.copy(alpha = 0.30f)))
-            ).padding(16.dp),
+            ).then(if (onBannerTap != null) Modifier.clickable(onClick = onBannerTap) else Modifier).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(if (available) "Update available" else "Latest channel release", color = Color.White,
+            Text(if (available) "Update available" else if (release == null) "Installed version" else "Latest channel release", color = Color.White,
                 style = MaterialTheme.typography.labelLarge)
-            Text(release.versionName, preserveCase = true, color = Color.White,
+            Text(release?.versionName ?: CURRENT_APP_VERSION, preserveCase = true, color = Color.White,
                 style = MaterialTheme.typography.headlineMedium)
         }
+        if (release == null) return@GlassCard
         SiteButton(
             if (expanded) "Hide update changes" else "What's new?",
             { expanded = !expanded },

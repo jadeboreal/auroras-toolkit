@@ -153,7 +153,8 @@ fun GlassCard(
             FrostedBackdrop(
                 Modifier.matchParentSize(),
                 tint = if (isMaterialTheme) 0.86f else opacity,
-                surface = surface
+                surface = surface,
+                card = true
             )
         }
         Column(
@@ -185,7 +186,8 @@ fun SiteButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    danger: Boolean = false
+    danger: Boolean = false,
+    compact: Boolean = false
 ) {
     val container = if (danger) Base.danger else LocalPalette.current.button
     val interactions = remember { MutableInteractionSource() }
@@ -205,14 +207,16 @@ fun SiteButton(
             disabledContentColor = Color.White.copy(alpha = 0.4f)
         ),
         border = BorderStroke(1.dp, Color.White.copy(alpha = if (enabled) 0.28f else 0.12f)),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        contentPadding = if (compact) PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+            else PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     ) {
-        Text(text, textAlign = TextAlign.Center)
+        if (compact) Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+        else Text(text, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-fun StatusBadge(text: String, tone: Tone) {
+fun StatusBadge(text: String, tone: Tone, modifier: Modifier = Modifier, compact: Boolean = false) {
     val dot = when (tone) {
         Tone.GOOD -> Color(0xFF4ADE80)
         Tone.WARN -> Color(0xFFFACC15)
@@ -221,15 +225,15 @@ fun StatusBadge(text: String, tone: Tone) {
     }
     val badgeShape = shape(2f)
     Row(
-        Modifier
+        modifier
             .clip(badgeShape)
             .background(Base.field)
             .border(1.dp, Base.border, badgeShape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)
     ) {
-        Box(Modifier.size(9.dp).background(dot, CircleShape))
+        Box(Modifier.size(if (compact) 7.dp else 9.dp).background(dot, CircleShape))
         Text(text, style = MaterialTheme.typography.bodySmall)
     }
 }

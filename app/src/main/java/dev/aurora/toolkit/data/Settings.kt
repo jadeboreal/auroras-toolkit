@@ -105,6 +105,7 @@ data class AppSettings(
     val hideImei: Boolean = false,
     val lastVersion: String? = null,
     val allowUpdateDowngrade: Boolean = false,
+    val betaUpdatesUnlocked: Boolean = "-beta." in BuildConfig.VERSION_NAME,
     val updateChannel: UpdateChannel = if ("-beta." in BuildConfig.VERSION_NAME) UpdateChannel.BETA else UpdateChannel.STABLE
 )
 
@@ -139,6 +140,7 @@ object Keys {
     val LAST_VERSION = stringPreferencesKey("last_version")
     val ALLOW_UPDATE_DOWNGRADE = booleanPreferencesKey("allow_update_downgrade")
     val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
+    val BETA_UPDATES_UNLOCKED = booleanPreferencesKey("beta_updates_unlocked")
 }
 
 private inline fun <reified E : Enum<E>> Preferences.enumOf(key: Preferences.Key<String>, default: E): E =
@@ -146,6 +148,7 @@ private inline fun <reified E : Enum<E>> Preferences.enumOf(key: Preferences.Key
 
 private fun Preferences.toSettings(): AppSettings {
     val d = AppSettings()
+    val betaUnlocked = this[Keys.BETA_UPDATES_UNLOCKED] ?: d.betaUpdatesUnlocked
     return AppSettings(
         theme = enumOf(Keys.THEME, d.theme),
         accentColor = normalizeAccentColor(this[Keys.ACCENT_COLOR]),
@@ -176,7 +179,8 @@ private fun Preferences.toSettings(): AppSettings {
         hideImei = this[Keys.HIDE_IMEI] ?: d.hideImei,
         lastVersion = this[Keys.LAST_VERSION],
         allowUpdateDowngrade = this[Keys.ALLOW_UPDATE_DOWNGRADE] ?: d.allowUpdateDowngrade,
-        updateChannel = enumOf(Keys.UPDATE_CHANNEL, d.updateChannel)
+        betaUpdatesUnlocked = betaUnlocked,
+        updateChannel = if (betaUnlocked) enumOf(Keys.UPDATE_CHANNEL, d.updateChannel) else UpdateChannel.STABLE
     )
 }
 
@@ -209,6 +213,13 @@ class SettingsStore(private val context: Context) {
 
     suspend fun remove(key: Preferences.Key<*>) {
         context.dataStore.edit { it.remove(key) }
+    }
+
+    suspend fun unlockBetaUpdates() {
+        context.dataStore.edit {
+            it[Keys.BETA_UPDATES_UNLOCKED] = true
+            it[Keys.UPDATE_CHANNEL] = UpdateChannel.BETA.name
+        }
     }
 
     suspend fun reset() {

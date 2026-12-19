@@ -5,7 +5,6 @@ data class SystemFont(val packageName: String?, val label: String, val selected:
 object SystemFonts {
     const val BOLD_SETTING = "font_weight_adjustment"
     const val BOLD_WEIGHT = 300
-    const val KNOX_SECURITY = "com.samsung.android.knox.permission.KNOX_SECURITY"
     const val SAMSUNG_FONT_STYLE = "com.samsung.settings.FontStyleActivity"
     const val TEXT_READING_SETTINGS = "android.settings.TEXT_READING_SETTINGS"
     private const val FONT_CATEGORY = "android.theme.customization.font"

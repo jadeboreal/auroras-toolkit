@@ -84,10 +84,26 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusBadge(shizukuText, shizukuTone)
-                SiteButton(shizukuButton, ::onShizukuClick)
+                StatusBadge(
+                    shizukuText,
+                    shizukuTone,
+                    Modifier.weight(if (shizuku == ShizukuState.MISSING) 1.6f else 1.25f, fill = false).padding(end = 3.dp),
+                    compact = true
+                )
+                SiteButton(
+                    shizukuButton, ::onShizukuClick,
+                    modifier = Modifier.weight(if (shizuku == ShizukuState.GRANTED) 0.75f else 1f, fill = false)
+                        .padding(start = 2.dp, end = if (shizuku == ShizukuState.MISSING) 0.dp else 2.dp),
+                    compact = true
+                )
+                if (shizuku != ShizukuState.MISSING) {
+                    SiteButton(
+                        "Built-in Shizuku", { navigate(Page.SHIZUKU) },
+                        modifier = Modifier.weight(1.25f, fill = false).padding(start = 3.dp),
+                        compact = true
+                    )
+                }
             }
-            if (shizuku != ShizukuState.MISSING) SiteButton("Built-in Shizuku", { navigate(Page.SHIZUKU) })
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
