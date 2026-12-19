@@ -77,6 +77,7 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                     range = 0.2f..1f
                 ) { vm.set(Keys.CARD_OPACITY, it) }
             }
+            LauncherIconSettings(vm)
             ChoiceRow(
                 title = "Tab Bar style",
                 options = NavStyle.values().toList(),
@@ -91,15 +92,17 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 label = { it.label },
                 onSelect = { vm.set(Keys.NAV_POSITION, it.name) }
             )
-            ChoiceRow(
-                title = "Tab bar layout",
-                options = NavLayout.values().toList(),
-                selected = settings.navLayout,
-                label = { it.label },
-                onSelect = { vm.set(Keys.NAV_LAYOUT, it.name) }
-            )
-            if (settings.navLayout == NavLayout.COMPACT) {
-                CompactNavigationSettings(settings.compactNavigation) { vm.set(Keys.COMPACT_NAVIGATION, it) }
+            if (settings.navPosition != NavPosition.SIDEBAR) {
+                ChoiceRow(
+                    title = "Tab bar layout",
+                    options = NavLayout.values().toList(),
+                    selected = settings.navLayout,
+                    label = { it.label },
+                    onSelect = { vm.set(Keys.NAV_LAYOUT, it.name) }
+                )
+                if (settings.navLayout == NavLayout.COMPACT) {
+                    CompactNavigationSettings(settings.compactNavigation) { vm.set(Keys.COMPACT_NAVIGATION, it) }
+                }
             }
             SwitchSetting("Interface animations", settings.animations, { vm.set(Keys.ANIMATIONS, it) })
             SwitchSetting(

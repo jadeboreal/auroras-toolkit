@@ -1,0 +1,167 @@
+package dev.aurora.toolkit.core
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+data class PhonePresetOption(val label: String, val value: String)
+
+private val toggleOptions = listOf(PhonePresetOption("On", "1"), PhonePresetOption("Off", "0"))
+
+enum class PhonePresetGroup(
+    val label: String,
+    val description: String,
+    val options: List<PhonePresetOption>,
+    internal val namespace: String = "system",
+    internal val keys: List<String> = emptyList()
+) {
+    ANIMATIONS(
+        "Animation tier",
+        "Adjust normal Android motion on Samsung and other phones. These modify animation durations.",
+        listOf(
+            PhonePresetOption("Flagship (1×)", "1"),
+            PhonePresetOption("Midrange (0.75×)", "0.75"),
+            PhonePresetOption("Budget (0.5×)", "0.5"),
+            PhonePresetOption("None", "0")
+        ), "global", listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+    ),
+    BLUR(
+        "Window blur (Xiaomi / Android)",
+        "Allow or disable supported Android cross-window blur. The system and Xiaomi launcher decide which effects to draw.",
+        listOf(PhonePresetOption("Allow", "0"), PhonePresetOption("Disable", "1"))
+    ),
+    DARK_THEME(
+        "System dark mode",
+        "Choose the system-wide theme on compatible phones.",
+        listOf(PhonePresetOption("Dark", "yes"), PhonePresetOption("Light", "no"), PhonePresetOption("Automatic", "auto"))
+    ),
+    ROTATION(
+        "Auto-rotation", "Allow the display to rotate with the phone.",
+        toggleOptions, keys = listOf("accelerometer_rotation")
+    ),
+    BRIGHTNESS(
+        "Adaptive brightness", "Choose automatic or manual screen brightness.",
+        listOf(PhonePresetOption("Automatic", "1"), PhonePresetOption("Manual", "0")),
+        keys = listOf("screen_brightness_mode")
+    ),
+    TIMEOUT(
+        "Screen timeout", "Change the screen idle timeout. Device policy can limit the effective timeout.",
+        listOf(
+            PhonePresetOption("15 seconds", "15000"), PhonePresetOption("30 seconds", "30000"),
+            PhonePresetOption("1 minute", "60000"), PhonePresetOption("2 minutes", "120000"),
+            PhonePresetOption("5 minutes", "300000"), PhonePresetOption("10 minutes", "600000")
+        ), keys = listOf("screen_off_timeout")
+    ),
+    TOUCHES(
+        "Show touches", "Display a small indicator wherever you touch the screen.",
+        toggleOptions, keys = listOf("show_touches")
+    ),
+    POINTER(
+        "Pointer location", "Display touchscreen coordinates and traces.",
+        toggleOptions, keys = listOf("pointer_location")
+    )
+}
+
+data class PhonePresetReading(val label: String, val supported: Boolean = true)
+
+internal class PhoneUiPresets(private val run: suspend (String) -> String) {
+    suspend fun read(group: PhonePresetGroup): PhonePresetReading = when (group) {
+        PhonePresetGroup.BLUR -> readBlur()
+        PhonePresetGroup.DARK_THEME -> {
+            val mode = readNightMode()
+            PhonePresetReading(group.options.firstOrNull { it.value == mode }?.label ?: mode)
+        }
+        else -> {
+            val values = group.keys.map { readSetting(group, it) }
+            val selected = group.options.firstOrNull { option -> values.all { equalNumber(it, option.value) } }
+            val label = selected?.label ?: if (values.all { it == "null" }) "System default" else values.joinToString(" / ")
+            PhonePresetReading(label)
+        }
+    }
+
+    suspend fun apply(group: PhonePresetGroup, option: PhonePresetOption): String {
+        require(option in group.options)
+        return when (group) {
+            PhonePresetGroup.BLUR -> {
+                check(readBlur().supported) { "This phone does not report support for Android window blur." }
+                run("wm disable-blur ${option.value}")
+                repeat(3) {
+                    delay(200)
+                    val state = readBlur()
+                    if ((option.value == "0" && state.label == "Enabled") ||
+                        (option.value == "1" && state.label == "Disabled")) {
+                        return "Window blur: ${state.label}"
+                    }
+                }
+                "Blur preference sent; Android still reports ${readBlur().label.lowercase()}."
+            }
+            PhonePresetGroup.DARK_THEME -> {
+                run("cmd uimode night ${option.value}")
+                check(readNightMode() == option.value) { "The phone did not confirm the selected night mode." }
+                "System dark mode: ${option.label}"
+            }
+            else -> {
+                applySettings(group, option.value)
+                "${group.label}: ${option.label}"
+            }
+        }
+    }
+
+    private suspend fun readSetting(group: PhonePresetGroup, key: String): String {
+        val value = run("settings --user current get ${group.namespace} $key").trim()
+        check(value == "null" || value.toDoubleOrNull()?.isFinite() == true) {
+            "Could not read $key"
+        }
+        return value
+    }
+
+    private suspend fun writeSetting(group: PhonePresetGroup, key: String, value: String) {
+        if (value == "null") run("settings --user current delete ${group.namespace} $key")
+        else run("settings --user current put ${group.namespace} $key ${quote(value)}")
+    }
+
+    private suspend fun applySettings(group: PhonePresetGroup, value: String) {
+        val previous = group.keys.associateWith { readSetting(group, it) }
+        val changed = mutableListOf<String>()
+        try {
+            group.keys.forEach { key ->
+                changed += key
+                writeSetting(group, key, value)
+                check(equalNumber(readSetting(group, key), value)) { "The phone did not confirm $key." }
+            }
+        } catch (failure: Exception) {
+            val restored = withContext(NonCancellable) {
+                changed.asReversed().map { key ->
+                    runCatching {
+                        val before = previous.getValue(key)
+                        writeSetting(group, key, before)
+                        check(equalNumber(readSetting(group, key), before))
+                    }.isSuccess
+                }.all { it }
+            }
+            if (failure is CancellationException) throw failure
+            error("${failure.message.orEmpty()} ${if (restored) "Previous settings restored." else "Some previous settings could not be restored."}")
+        }
+    }
+
+    private suspend fun readNightMode(): String {
+        val mode = run("cmd uimode night").substringAfter("Night mode:", "").trim().lowercase()
+        check(mode.isNotEmpty()) { "The phone did not report its night mode." }
+        return mode
+    }
+
+    private suspend fun readBlur(): PhonePresetReading {
+        val response = run("wm disable-blur")
+        val supported = Regex("Blur supported on device:\\s*(true|false)", RegexOption.IGNORE_CASE)
+            .find(response)?.groupValues?.get(1)?.toBooleanStrictOrNull()
+        val enabled = Regex("Blur enabled:\\s*(true|false)", RegexOption.IGNORE_CASE)
+            .find(response)?.groupValues?.get(1)?.toBooleanStrictOrNull()
+        if (supported == false) return PhonePresetReading("Unsupported by this device", false)
+        check(supported == true && enabled != null) { "This phone did not report window blur support." }
+        return PhonePresetReading(if (enabled) "Enabled" else "Disabled")
+    }
+
+    private fun equalNumber(left: String, right: String): Boolean =
+        left == right || (left.toDoubleOrNull()?.let { it == right.toDoubleOrNull() } == true)
+}

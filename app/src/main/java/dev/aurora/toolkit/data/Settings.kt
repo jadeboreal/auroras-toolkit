@@ -62,7 +62,8 @@ enum class NavLayout(val label: String) {
 
 enum class NavPosition(val label: String) {
     TOP("Top"),
-    BOTTOM("Bottom")
+    BOTTOM("Bottom"),
+    SIDEBAR("Sidebar")
 }
 
 enum class UpdateChannel(val label: String) {

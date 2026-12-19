@@ -1,5 +1,12 @@
 # Beta changelog
 
+## v2.6-beta.1
+
+- Added a vertically scrolling Sidebar navigation position with icon and label styles for phones and tablets.
+- Added Change icon in Appearance with Aurora, Ocean, Violet, and Terminal adaptive launcher icons, including themed monochrome artwork.
+- Added phone shell presets in Terminal for animation tiers, supported Android window blur, dark mode, auto-rotation, adaptive brightness, screen timeout, touch indicators, and pointer location. Presets apply to the selected phone, verify reported values, and restore earlier animation settings if a grouped change fails.
+- Split navigation rendering out of the root composable, improved tab accessibility, and fixed current-version notes on the first launch of a beta while preserving channel-specific changelog history.
+
 ## v2.4-beta.2
 
 - Read Samsung’s bracketed battery health and usage diagnostics. Kept the vendor usage counter separate from charge cycles.

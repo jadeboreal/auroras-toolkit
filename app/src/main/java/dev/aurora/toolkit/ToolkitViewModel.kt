@@ -40,6 +40,11 @@ import dev.aurora.toolkit.core.SystemFonts
 import dev.aurora.toolkit.core.Target
 import dev.aurora.toolkit.core.Tool
 import dev.aurora.toolkit.core.ToolSource
+import dev.aurora.toolkit.core.LauncherIcon
+import dev.aurora.toolkit.core.PhonePresetGroup
+import dev.aurora.toolkit.core.PhonePresetOption
+import dev.aurora.toolkit.core.PhonePresetReading
+import dev.aurora.toolkit.core.PhoneUiPresets
 import dev.aurora.toolkit.core.Toolbox
 import dev.aurora.toolkit.core.UriPaths
 import dev.aurora.toolkit.core.command
@@ -818,8 +823,26 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    var launcherIcon by mutableStateOf(LauncherIcon.current(application))
+        private set
+    var launcherIconNote by mutableStateOf<String?>(null)
+        private set
+
+    fun changeLauncherIcon(icon: LauncherIcon) {
+        launcherIconNote = try {
+            LauncherIcon.apply(getApplication<Application>(), icon)
+            "Icon updated. Your launcher may take a moment to refresh."
+        } catch (error: Exception) {
+            "Could not change icon: ${error.message}"
+        }
+        launcherIcon = LauncherIcon.current(getApplication<Application>())
+    }
+
     fun resetSettings() {
-        viewModelScope.launch { store.reset() }
+        viewModelScope.launch {
+            store.reset()
+            if (launcherIcon != LauncherIcon.AURORA) changeLauncherIcon(LauncherIcon.AURORA)
+        }
     }
 
     fun requestRoot() {
@@ -1102,9 +1125,48 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    var phonePresetBusy by mutableStateOf(false)
+        private set
+    var phonePresetTarget by mutableStateOf<Target?>(null)
+        private set
+    var phonePresetGroup by mutableStateOf<PhonePresetGroup?>(null)
+        private set
+    var phonePresetReading by mutableStateOf<PhonePresetReading?>(null)
+        private set
+    var phonePresetNote by mutableStateOf<String?>(null)
+        private set
+
+    fun runPhonePreset(group: PhonePresetGroup, option: PhonePresetOption? = null) {
+        if (phonePresetBusy || terminalRunning) return
+        val current = target
+        phonePresetTarget = current
+        phonePresetGroup = group
+        phonePresetReading = null
+        phonePresetNote = null
+        phonePresetBusy = true
+        viewModelScope.launch {
+            try {
+                val host = toolbox.pinned()
+                val presets = PhoneUiPresets { command ->
+                    val result = host.run(current.shell(command))
+                    check(result.ok) { result.output.ifBlank { "Shell command failed (${result.code})" } }
+                    result.output.trim()
+                }
+                if (option != null) phonePresetNote = presets.apply(group, option)
+                phonePresetReading = presets.read(group)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                phonePresetNote = error.message ?: "Phone preset unavailable"
+            } finally {
+                phonePresetBusy = false
+            }
+        }
+    }
+
     fun runTerminal(input: String) {
         val line = input.trim()
-        if (line.isEmpty() || terminalRunning) return
+        if (line.isEmpty() || terminalRunning || phonePresetBusy) return
         if (line == "clear") {
             terminal.clear()
             return

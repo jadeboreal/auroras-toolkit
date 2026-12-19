@@ -28,8 +28,8 @@ android {
         applicationId = "dev.aurora.toolkit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "v2.5"
+        versionCode = 24
+        versionName = "v2.6-beta.1"
     }
 
     buildTypes {

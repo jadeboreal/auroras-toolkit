@@ -39,6 +39,7 @@ fun TerminalPage(vm: ToolkitViewModel) {
 
     PageColumn("Terminal", "Runs one command at a time. Type clear to empty the output") {
         TargetCard(vm)
+        PhonePresetSettings(vm)
 
         GlassCard(title = "Terminal") {
             ChoiceRow(
@@ -75,7 +76,7 @@ fun TerminalPage(vm: ToolkitViewModel) {
                 )
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SiteButton("Run", ::send, enabled = input.isNotBlank() && !vm.terminalRunning)
+                SiteButton("Run", ::send, enabled = input.isNotBlank() && !vm.terminalRunning && !vm.phonePresetBusy)
                 SiteButton("Stop", vm::stopTerminal, enabled = vm.terminalRunning)
                 SiteButton("Clear", { vm.terminal.clear() }, enabled = vm.terminal.isNotEmpty())
             }

@@ -35,7 +35,7 @@ internal fun ChangelogDialog(fullHistory: Boolean, channel: UpdateChannel, onDis
     val assets = LocalContext.current.assets
     val sections = remember(assets, fullHistory, channel) {
         val stable = assets.releaseNotes("CHANGELOG.md")
-        val beta = if (channel == UpdateChannel.BETA) assets.releaseNotes("CHANGELOG-BETA.md") else emptyList()
+        val beta = if (channel == UpdateChannel.BETA || !fullHistory) assets.releaseNotes("CHANGELOG-BETA.md") else emptyList()
         if (fullHistory) {
             stable + beta
         } else {
