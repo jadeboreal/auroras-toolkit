@@ -28,7 +28,7 @@ enum class PhonePresetGroup(
     ),
     BLUR(
         "Window blur (Xiaomi / Android)",
-        "Allow or disable supported Android cross-window blur. The system and Xiaomi launcher decide which effects to draw.",
+        "Allow or disable Android cross-window blur on the selected phone. Power saver and the phone's software can limit when blur appears.",
         listOf(PhonePresetOption("Allow", "0"), PhonePresetOption("Disable", "1"))
     ),
     DARK_THEME(
@@ -85,16 +85,20 @@ internal class PhoneUiPresets(private val run: suspend (String) -> String) {
         return when (group) {
             PhonePresetGroup.BLUR -> {
                 check(readBlur().supported) { "This phone does not report support for Android window blur." }
-                run("wm disable-blur ${option.value}")
-                repeat(3) {
-                    delay(200)
-                    val state = readBlur()
-                    if ((option.value == "0" && state.label == "Enabled") ||
-                        (option.value == "1" && state.label == "Disabled")) {
-                        return "Window blur: ${state.label}"
-                    }
+                tryReadBlurCommand("wm disable-blur ${option.value}")
+                if (readBlurPreference() != option.value) {
+                    run("settings put global disable_window_blurs ${option.value}")
+                    check(readBlurPreference() == option.value) { "The phone did not save the window blur preference." }
                 }
-                "Blur preference sent; Android still reports ${readBlur().label.lowercase()}."
+                val expected = if (option.value == "0") "Enabled" else "Disabled"
+                var state = readBlur()
+                repeat(3) {
+                    if (state.label == expected) return "Window blur: ${state.label}"
+                    delay(200)
+                    state = readBlur()
+                }
+                if (state.label == expected) "Window blur: ${state.label}"
+                else "Window blur preference saved. Current status: ${state.label}."
             }
             PhonePresetGroup.DARK_THEME -> {
                 run("cmd uimode night ${option.value}")
@@ -152,16 +156,44 @@ internal class PhoneUiPresets(private val run: suspend (String) -> String) {
     }
 
     private suspend fun readBlur(): PhonePresetReading {
-        val response = run("wm disable-blur")
-        val supported = Regex("Blur supported on device:\\s*(true|false)", RegexOption.IGNORE_CASE)
-            .find(response)?.groupValues?.get(1)?.toBooleanStrictOrNull()
-        val enabled = Regex("Blur enabled:\\s*(true|false)", RegexOption.IGNORE_CASE)
-            .find(response)?.groupValues?.get(1)?.toBooleanStrictOrNull()
+        val response = tryReadBlurCommand("wm disable-blur").orEmpty()
+        val supported = blurSupportPattern.find(response)?.groupValues?.get(1)?.toBoolean()
+            ?: tryReadBlurCommand("getprop ro.surface_flinger.supports_background_blur")?.trim()?.lowercase()?.let {
+                when (it) {
+                    "true", "1" -> true
+                    "false", "0" -> false
+                    else -> null
+                }
+            }
         if (supported == false) return PhonePresetReading("Unsupported by this device", false)
-        check(supported == true && enabled != null) { "This phone did not report window blur support." }
-        return PhonePresetReading(if (enabled) "Enabled" else "Disabled")
+        val enabled = blurEnabledPattern.find(response)?.groupValues?.get(1)?.toBoolean()
+        return PhonePresetReading(when (enabled) {
+            true -> "Enabled"
+            false -> "Disabled"
+            null -> when (readBlurPreference()) {
+                "0" -> "Allowed · live status unavailable"
+                "1" -> "Blocked · live status unavailable"
+                else -> "System default · live status unavailable"
+            }
+        })
+    }
+
+    private suspend fun readBlurPreference(): String? =
+        tryReadBlurCommand("settings get global disable_window_blurs")?.trim()
+
+    private suspend fun tryReadBlurCommand(command: String): String? = try {
+        run(command)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     private fun equalNumber(left: String, right: String): Boolean =
         left == right || (left.toDoubleOrNull()?.let { it == right.toDoubleOrNull() } == true)
+
+    private companion object {
+        val blurSupportPattern = Regex("Blur supported(?: on (?:this )?device)?:\\s*(true|false)", RegexOption.IGNORE_CASE)
+        val blurEnabledPattern = Regex("Blur enabled:\\s*(true|false)", RegexOption.IGNORE_CASE)
+    }
 }

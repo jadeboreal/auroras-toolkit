@@ -1,5 +1,12 @@
 # Beta changelog
 
+## v2.7-beta.1
+
+- Debloat uses the active Android user, attempts every reviewed package, and checks which selected apps are still installed after the batch.
+- App Manager adds search by description and loads app icons as rows come into view. Apps on connected phones use a generic icon.
+- Added new Toolkit launcher icons and tool icons. Credits now opens with dependencies expanded.
+- Window blur settings fall back to Android's global blur preference and show when live blur status is unavailable.
+
 ## v2.6-beta.3
 
 - Standardized frosted wallpaper surfaces across page cards, headers, navigation bars, and full-screen app management. They share one downsampled blur texture, while flat themes retain their solid surfaces.

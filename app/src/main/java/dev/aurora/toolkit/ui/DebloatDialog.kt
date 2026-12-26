@@ -1,5 +1,8 @@
 package dev.aurora.toolkit.ui
 
+import android.content.pm.PackageManager
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,19 +29,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.data.RemovalRisk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class AppType(val label: String) { ALL("All apps"), USER("User"), SYSTEM("System") }
 
@@ -50,7 +61,7 @@ fun AppsPage(vm: ToolkitViewModel, open: (Page) -> Unit) {
             SiteButton("Open launcher", { open(Page.APP_LAUNCHER) })
         }
         GlassCard(title = "Debloat & App Manager") {
-            Muted("Search installed packages and filter by removal risk or app type.")
+            Muted("Search by app name, package or description and filter by removal risk or app type.")
             SiteButton("Manage apps", { open(Page.APP_MANAGER) })
         }
     }
@@ -64,6 +75,7 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
     var showLog by remember { mutableStateOf(false) }
     val target = vm.target
     var search by rememberSaveable { mutableStateOf("") }
+    var descriptionSearch by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf(AppType.ALL) }
     var riskFilter by rememberSaveable { mutableStateOf<RemovalRisk?>(null) }
     var selected by remember(target) { mutableStateOf(emptySet<String>()) }
@@ -74,28 +86,38 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
     val reviewListState = rememberLazyListState()
     val appsReady = vm.installedAppsTarget == target && !vm.loadingApps
     val apps = if (vm.installedAppsTarget == target) vm.installedApps else emptyList()
+    val iconSize = with(LocalDensity.current) { 40.dp.roundToPx() }
+    val iconCache = remember(context, apps, iconSize) { LruCache<String, ImageBitmap>(96) }
     val selectedApps = remember(apps, selected) { apps.filter { it.packageName in selected } }
     val canSelect = appsReady && !vm.debloatRunning
 
-    LaunchedEffect(apps) {
-        selected = selected intersect apps.mapTo(mutableSetOf()) { it.packageName }
+    LaunchedEffect(apps, appsReady) {
+        if (appsReady && selected.isNotEmpty()) {
+            selected = selected intersect apps.mapTo(mutableSetOf()) { it.packageName }
+        }
     }
-    val filtered = remember(apps, search, type, riskFilter, launcherOnly) {
+    val filtered = remember(apps, search, descriptionSearch, type, riskFilter, launcherOnly) {
         val query = search.trim()
+        val descriptionQuery = descriptionSearch.trim()
         apps.filter { app ->
             val matchesText = app.label.contains(query, ignoreCase = true) ||
                 app.packageName.contains(query, ignoreCase = true)
+            val matchesDescription = launcherOnly || descriptionQuery.isEmpty() ||
+                app.description?.contains(descriptionQuery, ignoreCase = true) == true
             val matchesType = when (type) {
                 AppType.ALL -> true
                 AppType.SYSTEM -> app.isSystem
                 AppType.USER -> !app.isSystem
             }
-            matchesText && matchesType && (!launcherOnly || app.launchable) && (riskFilter == null || app.removalRisk == riskFilter)
+            matchesText && matchesDescription && matchesType &&
+                (!launcherOnly || app.launchable) && (riskFilter == null || app.removalRisk == riskFilter)
         }
     }
     val shownApps = if (reviewingSelection) selectedApps else filtered
 
-    val categoryPackages = remember(filtered) { filtered.mapTo(mutableSetOf()) { it.packageName } }
+    val categoryPackages = remember(filtered, launcherOnly) {
+        if (launcherOnly) emptySet() else filtered.mapTo(mutableSetOf()) { it.packageName }
+    }
     val categorySelected = categoryPackages.isNotEmpty() && selected.containsAll(categoryPackages)
 
     Column(
@@ -103,6 +125,11 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TabIcon(
+                if (launcherOnly) Page.APP_LAUNCHER else Page.APP_MANAGER,
+                MaterialTheme.colorScheme.primary,
+                24.dp
+            )
             Column(Modifier.weight(1f)) {
                 Text(if (launcherOnly) "App Launcher" else "Debloat & App Manager", style = MaterialTheme.typography.titleLarge)
                 Text(target.label, style = MaterialTheme.typography.labelMedium, color = Base.muted)
@@ -142,6 +169,19 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                             singleLine = true,
                             shape = shape()
                         )
+                        if (!launcherOnly) {
+                            OutlinedTextField(
+                                value = descriptionSearch,
+                                onValueChange = { descriptionSearch = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Search by description") },
+                                trailingIcon = if (descriptionSearch.isNotEmpty()) ({
+                                    TextButton(onClick = { descriptionSearch = "" }) { Text("Clear") }
+                                }) else null,
+                                singleLine = true,
+                                shape = shape()
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AppType.entries.forEach { option ->
                                 FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option.label) }, shape = shape())
@@ -188,7 +228,12 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
                 }
                 items(shownApps, key = { it.packageName }) { app ->
                     GlassCard(modifier = if (LocalInterfaceMotion.current) Modifier.animateItem() else Modifier) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PackageIcon(app.packageName, target.isLocal, iconSize, iconCache)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium)
                                 if (app.label != app.packageName) {
@@ -281,6 +326,26 @@ fun DebloatPage(vm: ToolkitViewModel, launcherOnly: Boolean = false, onDismiss: 
             text = { LogView(vm.debloatLog, settings.terminalFontSize, maxHeight = 240.dp) },
             confirmButton = { CloseButton { showLog = false } }
         )
+    }
+}
+
+@Composable
+private fun PackageIcon(packageName: String, local: Boolean, size: Int, cache: LruCache<String, ImageBitmap>) {
+    val manager = LocalContext.current.packageManager
+    val bitmap by produceState<ImageBitmap?>(null, packageName, cache, local) {
+        value = if (local) cache.get(packageName) ?: withContext(Dispatchers.IO) {
+            try {
+                manager.getApplicationIcon(packageName).toBitmap(size, size).asImageBitmap()
+                    .also { cache.put(packageName, it) }
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            }
+        } else null
+    }
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        val icon = bitmap
+        if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.fillMaxSize())
+        else TabIcon(Page.APPS, MaterialTheme.colorScheme.onSurfaceVariant, 24.dp)
     }
 }
 

@@ -34,7 +34,11 @@ internal fun TabIcon(page: Page?, color: Color, size: Dp) {
             Page.WATEREJECT -> "M12 2 C9 8 5 11 5 15 A7 7 0 0 0 19 15 C19 11 15 8 12 2 M9 16 Q10 19 13 18"
             Page.TERMINAL -> "M3 5 H21 V19 H3 Z M7 9 L10 12 L7 15 M13 15 H17"
             Page.SETTINGS -> "M9 3 H15 L16 6 L19 7 L21 10 L19 12 L20 15 L18 18 L15 18 L14 21 H10 L9 18 L6 18 L4 15 L5 12 L3 10 L5 7 L8 6 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12"
-            else -> "M5 12 H5.3 M12 12 H12.3 M19 12 H19.3"
+            Page.SOFTWARE_UPDATE -> "M12 3 V15 M8 11 L12 15 L16 11 M4 15 V21 H20 V15"
+            Page.ABOUT_VERSION -> "M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 M12 11 V17 M12 7 V7.3"
+            Page.APP_MANAGER -> "M3 5 H21 V19 H3 Z M7 9 H17 M7 13 H11 M15 15 H19"
+            Page.APP_LAUNCHER -> "M11 5 H5 V19 H19 V13 M13 5 H19 V11 M19 5 L10 14"
+            null -> "M5 12 H5.3 M12 12 H12.3 M19 12 H19.3"
         }
         PathParser().parsePathString(data).toPath()
     }
