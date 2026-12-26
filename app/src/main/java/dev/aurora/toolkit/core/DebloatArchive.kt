@@ -8,6 +8,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /** APK-only recovery for personal apps Android may remove from the device entirely. */
@@ -43,9 +44,15 @@ internal class DebloatArchive(private val context: Context) {
             var remaining = 4L * 1024 * 1024 * 1024
             for ((index, path) in paths.withIndex()) {
                 val apk = File(pending, "part-${index.toString().padStart(4, '0')}.apk")
+                val checksum = shell.run(target.shell("sha256sum ${quote(path)}"))
+                val expected = checksum.output.trim().substringBefore(' ').lowercase()
+                check(checksum.ok && expected.matches(Regex("[0-9a-f]{64}"))) {
+                    "Could not verify the installed APK before removal."
+                }
+                val digest = MessageDigest.getInstance("SHA-256")
                 val readApk = "cat ${quote(path)}"
                 val readCommand = if (target.isLocal) readApk else {
-                    "adb -s ${quote(requireNotNull(target.serial))} shell -T ${quote(readApk)}"
+                    "adb -s ${quote(requireNotNull(target.serial))} exec-out ${quote(readApk)}"
                 }
                 shell.readOutput(readCommand) { input ->
                     apk.outputStream().buffered().use { file ->
@@ -55,9 +62,13 @@ internal class DebloatArchive(private val context: Context) {
                             if (count < 0) break
                             remaining -= count
                             check(remaining >= 0) { "The recovery APKs exceed the 4 GB limit." }
+                            digest.update(buffer, 0, count)
                             file.write(buffer, 0, count)
                         }
                     }
+                }
+                check(digest.digest().joinToString("") { "%02x".format(it) } == expected) {
+                    "The saved APK did not match the installed APK. The app was left installed."
                 }
                 ZipFile(apk).use {
                     check(it.getEntry("AndroidManifest.xml") != null) { "Could not save a valid recovery APK." }
