@@ -1,5 +1,9 @@
 # Beta changelog
 
+## v2.7-beta.4
+
+- Published the v2.6-based rebuild as a new beta so Toolkit offers it as an update from v2.7-beta.3.
+
 ## v2.7-beta.3
 
 - Rebuilt on the stable v2.6 release, including the v2.6 changelog and stable device diagnostics, while carrying forward the v2.7 beta changes.
