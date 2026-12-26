@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.content.pm.PackageManager
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.Surface
 import android.os.Build
 import android.telephony.TelephonyManager
@@ -28,10 +29,12 @@ import dev.aurora.toolkit.core.ConnectedDevice
 import dev.aurora.toolkit.core.ChipTemperature
 import dev.aurora.toolkit.core.CpuClocks
 import dev.aurora.toolkit.core.DeviceTelemetry
+import dev.aurora.toolkit.core.DebloatArchive
 import dev.aurora.toolkit.core.InstallFiles
 import dev.aurora.toolkit.core.KnoxReport
 import dev.aurora.toolkit.core.PowerAction
 import dev.aurora.toolkit.core.RootReport
+import dev.aurora.toolkit.core.RemoteAppIcons
 import dev.aurora.toolkit.core.ScrcpyMirror
 import dev.aurora.toolkit.core.MirrorQuality
 import dev.aurora.toolkit.core.Stager
@@ -610,14 +613,29 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
 
     var installedApps by mutableStateOf<List<AppPackage>>(emptyList())
         private set
+    var deletedApps by mutableStateOf<List<AppPackage>>(emptyList())
+        private set
     var installedAppsTarget by mutableStateOf<Target?>(null)
         private set
-    private var installedAppsUserId: Int? = null
+    private var installedAppsUserId by mutableStateOf<Int?>(null)
+    val appListUserId: Int? get() = installedAppsUserId.takeIf { installedAppsTarget == target }
+    private var appRecoveryScope: File? = null
     var loadingApps by mutableStateOf(false)
         private set
     var debloatRunning by mutableStateOf(false)
         private set
+    var restoringApps by mutableStateOf(false)
+        private set
     val debloatLog = mutableStateListOf<String>()
+    private val debloatArchive = DebloatArchive(getApplication<Application>())
+    private val remoteAppIcons = RemoteAppIcons(getApplication<Application>(), toolbox)
+
+    private data class AppInventory(
+        val userId: Int?,
+        val recoveryScope: File?,
+        val installed: List<AppPackage>,
+        val deleted: List<AppPackage>
+    )
 
     private val packageRatings by lazy {
         loadPackageRatings(getApplication<Application>())
@@ -632,19 +650,23 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         val current = target
         viewModelScope.launch {
             try {
-                val (userId, apps) = withContext(Dispatchers.IO) { readInstalledApps(current) }
+                val inventory = withContext(Dispatchers.IO) { readInstalledApps(current) }
                 if (current == target) {
-                    installedApps = apps
+                    installedApps = inventory.installed
+                    deletedApps = inventory.deleted
                     installedAppsTarget = current
-                    installedAppsUserId = userId
+                    installedAppsUserId = inventory.userId
+                    appRecoveryScope = inventory.recoveryScope
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (current == target) {
                     installedApps = emptyList()
+                    deletedApps = emptyList()
                     installedAppsTarget = null
                     installedAppsUserId = null
+                    appRecoveryScope = null
                     debloatLog.push("Error loading apps: ${error.message}")
                 }
             } finally {
@@ -664,8 +686,13 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         return result.output.trim()
     }
 
-    private suspend fun Toolbox.listAppPackages(current: Target, userId: Int, systemOnly: Boolean = false): Set<String> {
-        val options = if (systemOnly) "-s " else ""
+    private suspend fun Toolbox.listAppPackages(
+        current: Target,
+        userId: Int,
+        systemOnly: Boolean = false,
+        includeUninstalled: Boolean = false
+    ): Set<String> {
+        val options = (if (systemOnly) "-s " else "") + (if (includeUninstalled) "-u " else "")
         val output = readAppCommand(current, "pm list packages ${options}--user $userId")
         return output.lineSequence().filter(String::isNotBlank).map { line ->
             check(line.startsWith("package:")) { "Could not list packages for Android user $userId: $line" }
@@ -673,18 +700,21 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         }.toSet()
     }
 
-    private suspend fun readInstalledApps(current: Target): Pair<Int?, List<AppPackage>> {
+    private suspend fun readInstalledApps(current: Target): AppInventory {
         val app = getApplication<Application>()
         val pm = app.packageManager
-        val visible = if (current.isLocal) pm.getInstalledApplications(0).associateBy { it.packageName }
-            else emptyMap()
         val system: Set<String>
         val packages: Set<String>
         val shell = if (!current.isLocal || toolbox.kind() != null) toolbox.pinned() else null
         val userId = shell?.activeAppUser(current)
+        val scope = if (shell != null && userId != null) debloatArchive.scope(shell, current, userId) else null
+        val saved = scope?.let(debloatArchive::labels).orEmpty()
+        val flags = if (scope == null) 0 else PackageManager.MATCH_UNINSTALLED_PACKAGES
+        val visible = if (current.isLocal) pm.getInstalledApplications(flags).associateBy { it.packageName }
+            else emptyMap()
         if (shell != null && userId != null) {
             packages = shell.listAppPackages(current, userId)
-            system = shell.listAppPackages(current, userId, systemOnly = true)
+            system = shell.listAppPackages(current, userId, systemOnly = true, includeUninstalled = true)
         } else {
             val flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
             system = visible.values.filter { it.flags and flags != 0 }.mapTo(mutableSetOf()) { it.packageName }
@@ -701,40 +731,81 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         } else emptySet()
         val ratings = packageRatings
         val descriptions = appDescriptions
-        val apps = packages.map { packageName ->
+        fun describe(packageName: String): AppPackage {
             val info = visible[packageName]
-            val label = info?.loadLabel(pm)?.toString()?.takeIf(String::isNotBlank) ?: packageName
+            val label = info?.loadLabel(pm)?.toString()?.takeIf(String::isNotBlank) ?: saved[packageName] ?: packageName
             val rating = ratings[packageName]
             val risk = if (packageName == app.packageName) RemovalRisk.UNSAFE
                 else rating?.risk ?: RemovalRisk.UNLISTED
             val description = descriptions[packageName] ?: info?.let {
                 runCatching { it.loadDescription(pm)?.toString()?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
             }
-            AppPackage(packageName, label, packageName in system, risk, packageName in launchable, description, rating?.category)
-        }.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
-        return userId to apps
+            return AppPackage(packageName, label, packageName in system, risk, packageName in launchable, description, rating?.category)
+        }
+        val installed = packages.map(::describe).sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
+        val deleted = if (scope == null) emptyList() else {
+            ((system + saved.keys) - packages).map(::describe).sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
+        }
+        return AppInventory(userId, scope, installed, deleted)
     }
 
-    fun uninstallApps(packages: List<String>) {
+    suspend fun loadRemoteAppIcons(current: Target, packages: List<String>, size: Int, onIcon: (String, Bitmap) -> Unit) {
+        if (current.isLocal || current != installedAppsTarget || current != target || packages.isEmpty()) return
+        val userId = installedAppsUserId ?: return
+        try {
+            remoteAppIcons.load(current, userId, packages, size).collect { (name, icon) -> onIcon(name, icon) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            debloatLog.push("Could not read connected app icons: ${error.message}")
+        }
+    }
+
+    suspend fun archivedAppIcon(current: Target, name: String, size: Int): Bitmap? {
+        if (current != installedAppsTarget) return null
+        val scope = appRecoveryScope ?: return null
+        return withContext(Dispatchers.IO) { runCatching { debloatArchive.icon(scope, name, size) }.getOrNull() }
+    }
+
+    fun uninstallApps(packages: List<String>) = changeInstalledApps(packages, restore = false)
+
+    fun restoreApps(packages: List<String>) = changeInstalledApps(packages, restore = true)
+
+    private fun changeInstalledApps(packages: List<String>, restore: Boolean) {
         if (debloatRunning || loadingApps || installedAppsTarget != target || packages.isEmpty()) return
-        val installed = installedApps.mapTo(mutableSetOf()) { it.packageName }
-        if (!installed.containsAll(packages)) return
+        val listed = (if (restore) deletedApps else installedApps).associateBy { it.packageName }
+        if (!listed.keys.containsAll(packages)) return
         debloatRunning = true
+        restoringApps = restore
         val currentTarget = target
         val reviewedUserId = installedAppsUserId
         val selected = packages.distinct()
+        val reviewedScope = appRecoveryScope
         viewModelScope.launch {
             try {
                 val shell = toolbox.pinned()
                 val userId = shell.activeAppUser(currentTarget)
                 check(userId == reviewedUserId) { "The app list is out of date for Android user $userId. Review the refreshed list and try again." }
+                val scope = debloatArchive.scope(shell, currentTarget, userId)
+                check(scope == reviewedScope) { "The connected phone changed. Review the refreshed app list and try again." }
                 val results = mutableMapOf<String, String>()
                 for (pkg in selected) {
-                    debloatLog.push("Uninstalling $pkg for Android user $userId on ${currentTarget.label}…")
+                    val action = if (restore) "Restoring" else "Uninstalling"
+                    debloatLog.push("$action $pkg for Android user $userId on ${currentTarget.label}…")
                     results[pkg] = try {
-                        val command = currentTarget.shell("pm uninstall --user $userId ${quote(pkg)}")
-                        val result = shell.run(command)
-                        result.output.trim().ifBlank { "Exit code ${result.code}" }
+                        withContext(Dispatchers.IO) {
+                            if (restore) {
+                                debloatArchive.restore(shell, currentTarget, userId, scope, pkg)
+                            } else {
+                                val app = listed.getValue(pkg)
+                                if (!app.isSystem) {
+                                    debloatArchive.save(shell, currentTarget, userId, scope, pkg, app.label)
+                                }
+                                val command = currentTarget.shell("pm uninstall --user $userId ${quote(pkg)}")
+                                val result = shell.run(command)
+                                result.output.trim().ifBlank { "Exit code ${result.code}" }
+                            }
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -742,17 +813,24 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                     }
                     debloatLog.push("$pkg: ${results.getValue(pkg)}")
                 }
-                val remaining = shell.listAppPackages(currentTarget, userId)
-                check(remaining.isNotEmpty()) { "Android returned an empty package list for user $userId." }
-                val failed = selected.filter { it in remaining }
-                failed.forEach { pkg -> debloatLog.push("Still installed: $pkg (${results.getValue(pkg)})") }
-                debloatLog.push("Removed ${selected.size - failed.size} of ${selected.size} selected apps. ${failed.size} still installed.")
+                val installed = shell.listAppPackages(currentTarget, userId)
+                check(installed.isNotEmpty()) { "Android returned an empty package list for user $userId." }
+                val failed = selected.filter { (it in installed) != restore }
+                withContext(Dispatchers.IO) {
+                    // Installed packages already have a live APK; keep copies only while recovery is needed.
+                    selected.filter { it in installed }.forEach { debloatArchive.remove(scope, it) }
+                }
+                val failedState = if (restore) "Still deleted" else "Still installed"
+                failed.forEach { pkg -> debloatLog.push("$failedState: $pkg (${results.getValue(pkg)})") }
+                val completed = if (restore) "Restored" else "Removed"
+                debloatLog.push("$completed ${selected.size - failed.size} of ${selected.size} selected apps. ${failed.size} failed.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 debloatLog.push("Could not complete or verify the batch: ${e.message}")
             } finally {
                 debloatRunning = false
+                restoringApps = false
                 loadInstalledApps()
             }
         }

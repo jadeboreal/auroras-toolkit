@@ -1,10 +1,13 @@
 package dev.aurora.toolkit.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.InputStream
@@ -24,6 +27,7 @@ interface Backend {
     val kind: BackendKind
     suspend fun run(command: String): CommandResult
     fun stream(command: String): Flow<String>
+    suspend fun read(command: String, consume: (InputStream) -> Unit)
     suspend fun write(path: String, input: InputStream)
 }
 
@@ -70,6 +74,26 @@ abstract class ProcessBackend : Backend {
                 check(process.waitFor() == 0) { "Could not write the requested file" }
             } finally {
                 process.destroy()
+            }
+        }
+    }
+
+    override suspend fun read(command: String, consume: (InputStream) -> Unit) = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val process = spawn(command)
+            // Closing the process also unblocks a read when an ADB transport stalls or is cancelled.
+            val cleanup = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    process.destroy()
+                }
+            }
+            try {
+                process.inputStream.use(consume)
+                check(process.waitFor() == 0) { "Could not read the requested file" }
+            } finally {
+                cleanup.cancel()
             }
         }
     }

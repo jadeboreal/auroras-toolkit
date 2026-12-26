@@ -91,6 +91,11 @@ class Toolbox private constructor(
 
     internal suspend fun writePrivate(path: String, input: InputStream) = backend().write(path, input)
 
+    internal suspend fun readOutput(command: String, consume: (InputStream) -> Unit) {
+        val selected = backend()
+        selected.read("${provisioner.prepare(selected).env} ($command) 2>/dev/null", consume)
+    }
+
     suspend fun installTool(tool: Tool, input: InputStream) {
         val selected = backend()
         val paths = provisioner.prepare(selected)

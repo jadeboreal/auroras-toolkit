@@ -1,5 +1,11 @@
 # Beta changelog
 
+## v2.7-beta.2
+
+- App Manager and App Launcher load real app icons from connected Android phones over ADB.
+- The Deleted apps tab lists recoverable packages for the selected phone and Android user. Select one or more apps to restore them.
+- Toolkit saves the base APK and split APKs for personal apps before removing them. These backups exclude app data and settings.
+
 ## v2.7-beta.1
 
 - Debloat uses the active Android user, attempts every reviewed package, and checks which selected apps are still installed after the batch.
