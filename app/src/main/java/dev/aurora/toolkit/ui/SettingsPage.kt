@@ -255,7 +255,7 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
 @Composable
 private fun CreditsCard() {
     val links = LocalUriHandler.current
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(true) }
     GlassCard(title = "Credits") {
         Text("jadeboreal", style = MaterialTheme.typography.titleSmall)
         Muted("Toolkit creator and maintainer")

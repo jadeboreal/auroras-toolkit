@@ -112,8 +112,8 @@ internal fun DebloatReviewDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Review the ${apps.size} apps that will be removed for the current user on $target. " +
-                        "Removing system apps can affect device features."
+                    "Toolkit will attempt to uninstall the ${apps.size} apps below for the current Android user on $target. " +
+                        "Toolkit asks Android to keep app files and preferences on this phone and saves personal-app APKs for reinstalling. Removing system apps can affect device features."
                 )
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),

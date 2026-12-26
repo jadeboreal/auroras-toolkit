@@ -115,7 +115,7 @@ fun SoftwareUpdatePage(vm: ToolkitViewModel, onBack: () -> Unit, onAbout: () -> 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f)) {
             PageColumn(title = null) {
-                UpdateHeader("Software update", onBack) {
+                UpdateHeader("Software update", Page.SOFTWARE_UPDATE, onBack) {
                     Box {
                         IconButton(onClick = { menuOpen = true },
                             modifier = Modifier.semantics { contentDescription = "Update menu" }) {
@@ -292,7 +292,7 @@ private fun DowngradePicker(
 @Composable
 fun AboutVersionPage(onBack: () -> Unit) {
     PageColumn(title = null) {
-        UpdateHeader("About version", onBack)
+        UpdateHeader("About version", Page.ABOUT_VERSION, onBack)
         GlassCard {
             InfoRow("App version", CURRENT_APP_VERSION, preserveCase = true)
             InfoRow("Updater version", ToolkitUpdates.UPDATER_VERSION, preserveCase = true)
@@ -301,14 +301,21 @@ fun AboutVersionPage(onBack: () -> Unit) {
 }
 
 @Composable
-private fun UpdateHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+private fun UpdateHeader(title: String, page: Page, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxWidth().clip(shape())) {
         FrostedBackdrop(Modifier.matchParentSize())
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) {
                 Text("<", style = MaterialTheme.typography.titleLarge)
             }
-            Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleLarge) }
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TabIcon(page, MaterialTheme.colorScheme.primary, 24.dp)
+                Text(title, style = MaterialTheme.typography.titleLarge)
+            }
             actions()
         }
     }

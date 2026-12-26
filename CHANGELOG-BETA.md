@@ -1,5 +1,24 @@
 # Beta changelog
 
+## v2.7-beta.3
+
+- Rebuilt on the stable v2.6 release, including the v2.6 changelog and stable device diagnostics, while carrying forward the v2.7 beta changes.
+- Debloat asks Android to keep app data and preferences on the phone. Deleted apps identifies removals made with data retention and reinstalls the package for the same user.
+- Animation tier sets the launcher effects tier on compatible Xiaomi MIUI and HyperOS builds that expose `deviceLevelList`. It leaves Android animation durations untouched.
+
+## v2.7-beta.2
+
+- App Manager and App Launcher load real app icons from connected Android phones over ADB.
+- The Deleted apps tab lists recoverable packages for the selected phone and Android user. Select one or more apps to restore them.
+- Toolkit saves the base APK and split APKs for personal apps before removing them. These backups exclude app data and settings.
+
+## v2.7-beta.1
+
+- Debloat uses the active Android user, attempts every reviewed package, and checks which selected apps are still installed after the batch.
+- App Manager adds search by description and loads app icons as rows come into view. Apps on connected phones use a generic icon.
+- Added new Toolkit launcher icons and tool icons. Credits now opens with dependencies expanded.
+- Window blur settings fall back to Android's global blur preference and show when live blur status is unavailable.
+
 ## v2.6-beta.3
 
 - Standardized frosted wallpaper surfaces across page cards, headers, navigation bars, and full-screen app management. They share one downsampled blur texture, while flat themes retain their solid surfaces.

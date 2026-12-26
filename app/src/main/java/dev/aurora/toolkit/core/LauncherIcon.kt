@@ -10,7 +10,9 @@ enum class LauncherIcon(val label: String, val drawable: Int, private val suffix
     AURORA("Aurora", R.mipmap.ic_launcher, "Aurora"),
     OCEAN("Ocean", R.mipmap.ic_launcher_ocean, "Ocean"),
     VIOLET("Violet", R.mipmap.ic_launcher_violet, "Violet"),
-    TERMINAL("Terminal", R.mipmap.ic_launcher_terminal, "Terminal");
+    TERMINAL("Terminal", R.mipmap.ic_launcher_terminal, "Terminal"),
+    SUNSET("Sunset", R.mipmap.ic_launcher_sunset, "Sunset"),
+    MINT("Mint", R.mipmap.ic_launcher_mint, "Mint");
 
     private fun component(context: Context) =
         ComponentName(context.packageName, "dev.aurora.toolkit.Launcher$suffix")

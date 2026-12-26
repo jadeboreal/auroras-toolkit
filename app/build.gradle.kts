@@ -20,6 +20,29 @@ val changelogAssets = tasks.register<Sync>("prepareChangelogAssets") {
     into(changelogAssetsDir)
 }
 
+val remoteIconAssets = layout.buildDirectory.dir("generated/remoteIconAssets")
+val remoteIconClasses = layout.buildDirectory.dir("intermediates/remoteIconClasses")
+val compileRemoteIcons = tasks.register<JavaCompile>("compileRemoteIcons") {
+    source("src/remoteIcons/java")
+    classpath = files(provider { android.bootClasspath })
+    destinationDirectory.set(remoteIconClasses)
+    options.release.set(8)
+}
+val dexRemoteIcons = tasks.register<JavaExec>("dexRemoteIcons") {
+    dependsOn(compileRemoteIcons)
+    val buildTools = androidComponents.sdkComponents.sdkDirectory.map { it.dir("build-tools/36.0.0") }
+    val classes = remoteIconClasses.map { it.file("dev/aurora/toolkit/remote/PackageIcons.class") }
+    val archive = remoteIconAssets.map { it.file("remote-icons.jar") }
+    classpath = files(buildTools.map { it.file("lib/d8.jar") })
+    mainClass.set("com.android.tools.r8.D8")
+    inputs.file(classes)
+    outputs.file(archive)
+    doFirst {
+        archive.get().asFile.parentFile.mkdirs()
+        setArgs(listOf("--min-api", "26", "--output", archive.get().asFile.absolutePath, classes.get().asFile.absolutePath))
+    }
+}
+
 android {
     namespace = "dev.aurora.toolkit"
     compileSdk = 36
@@ -28,8 +51,8 @@ android {
         applicationId = "dev.aurora.toolkit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "v2.6"
+        versionCode = 31
+        versionName = "v2.7-beta.3"
     }
 
     buildTypes {
@@ -48,6 +71,7 @@ android {
     }
 
     sourceSets.getByName("main").assets.srcDir(changelogAssetsDir.get().asFile)
+    sourceSets.getByName("main").assets.srcDir(remoteIconAssets.get().asFile)
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/embeddedShizukuJni").get().asFile)
     packaging {
         jniLibs.keepDebugSymbols.add("**/libtoolkit_adb.so")
@@ -79,4 +103,4 @@ dependencies {
     implementation(project(":server"))
 }
 
-tasks.named("preBuild").configure { dependsOn(embeddedAdb, changelogAssets) }
+tasks.named("preBuild").configure { dependsOn(embeddedAdb, changelogAssets, dexRemoteIcons) }
