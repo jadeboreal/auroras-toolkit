@@ -1,5 +1,10 @@
 # Beta changelog
 
+## v2.7-beta.3
+
+- Debloat asks Android to keep app data and preferences on the phone. Deleted apps identifies removals made with data retention and reinstalls the package for the same user.
+- Animation tier sets the launcher effects tier on compatible Xiaomi MIUI and HyperOS builds that expose `deviceLevelList`. It leaves Android animation durations untouched.
+
 ## v2.7-beta.2
 
 - App Manager and App Launcher load real app icons from connected Android phones over ADB.

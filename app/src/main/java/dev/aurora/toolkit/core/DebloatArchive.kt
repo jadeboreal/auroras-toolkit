@@ -11,7 +11,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
-/** APK-only recovery for personal apps Android may remove from the device entirely. */
+/** Recovery APKs for personal apps and records of data retained by Android on the phone. */
 internal class DebloatArchive(private val context: Context) {
     private val root = File(context.noBackupFilesDir, "debloat-recovery")
 
@@ -85,6 +85,16 @@ internal class DebloatArchive(private val context: Context) {
     fun remove(scope: File, name: String) {
         directory(scope, name).deleteRecursively()
     }
+
+    fun recordKeepData(scope: File, name: String) {
+        val entry = directory(scope, name)
+        check(entry.isDirectory || entry.mkdirs()) { "Could not open Toolkit's app recovery storage." }
+        val marker = File(entry, "keep-data")
+        check(marker.isFile || marker.createNewFile()) { "Could not record app data retention for recovery." }
+    }
+
+    fun requestedKeepData(scope: File, name: String): Boolean =
+        File(directory(scope, name), "keep-data").isFile
 
     fun icon(scope: File, name: String, size: Int): Bitmap? {
         val files = apks(scope, name)

@@ -102,7 +102,8 @@ data class AppPackage(
     val removalRisk: RemovalRisk,
     val launchable: Boolean,
     val description: String?,
-    val category: PackageCategory?
+    val category: PackageCategory?,
+    val keepDataRequested: Boolean = false
 )
 
 fun SnapshotStateList<String>.push(line: String, cap: Int = 3000) {
@@ -740,7 +741,10 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
             val description = descriptions[packageName] ?: info?.let {
                 runCatching { it.loadDescription(pm)?.toString()?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
             }
-            return AppPackage(packageName, label, packageName in system, risk, packageName in launchable, description, rating?.category)
+            val keepDataRequested = packageName !in packages && scope != null &&
+                debloatArchive.requestedKeepData(scope, packageName)
+            return AppPackage(packageName, label, packageName in system, risk, packageName in launchable,
+                description, rating?.category, keepDataRequested)
         }
         val installed = packages.map(::describe).sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
         val deleted = if (scope == null) emptyList() else {
@@ -801,7 +805,8 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
                                 if (!app.isSystem) {
                                     debloatArchive.save(shell, currentTarget, userId, scope, pkg, app.label)
                                 }
-                                val command = currentTarget.shell("pm uninstall --user $userId ${quote(pkg)}")
+                                debloatArchive.recordKeepData(scope, pkg)
+                                val command = currentTarget.shell("pm uninstall -k --user $userId ${quote(pkg)}")
                                 val result = shell.run(command)
                                 result.output.trim().ifBlank { "Exit code ${result.code}" }
                             }

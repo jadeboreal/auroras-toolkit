@@ -418,6 +418,7 @@ private fun DeletedAppsPane(
                                 Text(app.packageName, preserveCase = true, style = MaterialTheme.typography.bodySmall, color = Base.muted)
                             }
                             StatusBadge(if (app.isSystem) "System app" else "Saved APK", Tone.NEUTRAL)
+                            if (app.keepDataRequested) Muted("Keep app data requested")
                         }
                         Checkbox(
                             checked = app.packageName in selected,
@@ -438,7 +439,7 @@ private fun DeletedAppsPane(
                 val userId = vm.appListUserId
                 confirm.ask(
                     true, "Restore ${packages.size} apps?",
-                    "Reinstall the selected apps for the current Android user on ${target.label}. Saved copies contain APKs; app data and settings are excluded.",
+                    "Reinstall the selected apps for the current Android user on ${target.label}. Android can reconnect data and preferences kept on this phone. Older removals may only have a saved APK.",
                     "Restore"
                 ) { if (vm.target == target && vm.appListUserId == userId) vm.restoreApps(packages) }
             },
