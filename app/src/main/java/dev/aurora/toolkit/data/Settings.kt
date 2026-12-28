@@ -79,6 +79,7 @@ data class AppSettings(
     val theme: ThemeName = ThemeName.AUTOMATIC,
     val accentColor: String? = null,
     val roundness: Float = DEFAULT_ROUNDNESS,
+    val matchDeviceRoundness: Boolean = true,
     val cardOpacity: Float = 0.78f,
     val boldText: Boolean = false,
     val appFont: AppFont = AppFont.DEFAULT,
@@ -113,6 +114,7 @@ object Keys {
     val THEME = stringPreferencesKey("theme")
     val ACCENT_COLOR = stringPreferencesKey("accent_color")
     val ROUNDNESS = floatPreferencesKey("roundness")
+    val MATCH_DEVICE_ROUNDNESS = booleanPreferencesKey("match_device_roundness")
     val CARD_OPACITY = floatPreferencesKey("card_opacity")
     val BOLD_TEXT = booleanPreferencesKey("bold_text")
     val GALAXY_APP_FONT = stringPreferencesKey("galaxy_app_font")
@@ -153,6 +155,7 @@ private fun Preferences.toSettings(): AppSettings {
         theme = enumOf(Keys.THEME, d.theme),
         accentColor = normalizeAccentColor(this[Keys.ACCENT_COLOR]),
         roundness = this[Keys.ROUNDNESS] ?: d.roundness,
+        matchDeviceRoundness = this[Keys.MATCH_DEVICE_ROUNDNESS] ?: d.matchDeviceRoundness,
         cardOpacity = this[Keys.CARD_OPACITY] ?: d.cardOpacity,
         boldText = this[Keys.BOLD_TEXT] ?: d.boldText,
         appFont = enumOf(Keys.APP_FONT, d.appFont),

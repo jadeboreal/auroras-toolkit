@@ -6,11 +6,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Typeface
 import android.os.Build
+import android.view.RoundedCorner
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -43,6 +46,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -93,13 +100,50 @@ fun paletteFor(theme: ThemeName): Palette = when (theme) {
 }
 
 val LocalPalette = staticCompositionLocalOf { paletteFor(ThemeName.AURORA) }
-val LocalRoundness = staticCompositionLocalOf { DEFAULT_ROUNDNESS.dp }
+private val LocalCorners = staticCompositionLocalOf { Corners(DEFAULT_ROUNDNESS.dp) }
+internal val LocalUsesDeviceRoundness = staticCompositionLocalOf { false }
 val LocalCardOpacity = staticCompositionLocalOf { 0.78f }
 val LocalInterfaceMotion = staticCompositionLocalOf { true }
 val LocalThemeName = staticCompositionLocalOf { ThemeName.AURORA }
 
 @Composable
-fun shape(scale: Float = 1f): RoundedCornerShape = RoundedCornerShape(LocalRoundness.current * scale)
+fun shape(scale: Float = 1f): AbsoluteRoundedCornerShape = LocalCorners.current.shape(scale)
+
+private data class Corners(
+    val topLeft: Dp,
+    val topRight: Dp = topLeft,
+    val bottomRight: Dp = topLeft,
+    val bottomLeft: Dp = topLeft
+) {
+    fun shape(scale: Float = 1f) = AbsoluteRoundedCornerShape(
+        topLeft = CornerSize(topLeft * scale),
+        topRight = CornerSize(topRight * scale),
+        bottomRight = CornerSize(bottomRight * scale),
+        bottomLeft = CornerSize(bottomLeft * scale)
+    )
+}
+
+@Composable
+private fun deviceCorners(): Corners? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val displayId = LocalView.current.display?.displayId
+    return remember(context, configuration, density, displayId) {
+        val manager = context.getSystemService(WindowManager::class.java) ?: return@remember null
+        val insets = manager.maximumWindowMetrics.windowInsets
+        fun radius(position: Int): Dp = with(density) {
+            (insets.getRoundedCorner(position)?.radius ?: 0).toDp()
+        }
+        Corners(
+            topLeft = radius(RoundedCorner.POSITION_TOP_LEFT),
+            topRight = radius(RoundedCorner.POSITION_TOP_RIGHT),
+            bottomRight = radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
+            bottomLeft = radius(RoundedCorner.POSITION_BOTTOM_LEFT)
+        )
+    }
+}
 
 @Composable
 private fun seasonalDate(): LocalDate {
@@ -128,11 +172,12 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val theme = if (settings.theme == ThemeName.AUTOMATIC) settings.theme.resolve(seasonalDate()) else settings.theme
     val staticPalette = remember(theme) { paletteFor(theme) }
-    val radius = when (theme) {
+    val deviceCorners = if (settings.matchDeviceRoundness) deviceCorners() else null
+    val corners = deviceCorners ?: Corners(when (theme) {
         ThemeName.MATERIAL_EXPRESSIVE -> 28.dp
         ThemeName.METRO, ThemeName.HOLO -> 0.dp
         else -> settings.roundness.dp
-    }
+    })
     val galaxyFont by produceState<android.graphics.Typeface?>(null, context, settings.galaxyAppFont) {
         value = settings.galaxyAppFont?.let { packageName ->
             withContext(Dispatchers.IO) { GalaxyFonts.typeface(context, packageName) }
@@ -273,16 +318,14 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         } else staticPalette
         accent?.let { default.copy(button = it.container, link = it.foreground) } ?: default
     }
-    val shapes = remember(radius) { Shapes(
-        extraSmall = RoundedCornerShape(radius / 2),
-        small = RoundedCornerShape(radius),
-        medium = RoundedCornerShape(radius),
-        large = RoundedCornerShape(radius),
-        extraLarge = RoundedCornerShape(radius)
-    ) }
+    val shapes = remember(corners) {
+        val regular = corners.shape()
+        Shapes(extraSmall = corners.shape(0.5f), small = regular, medium = regular, large = regular, extraLarge = regular)
+    }
     CompositionLocalProvider(
         LocalPalette provides palette,
-        LocalRoundness provides radius,
+        LocalCorners provides corners,
+        LocalUsesDeviceRoundness provides (deviceCorners != null),
         LocalCardOpacity provides settings.cardOpacity,
         LocalContentColor provides Base.text,
         LocalThemeName provides theme,

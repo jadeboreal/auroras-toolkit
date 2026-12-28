@@ -65,13 +65,21 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
             if (settings.theme.supportsCustomAccent) {
                 AccentSettings(settings.accentColor, vm::setAccentColor)
             }
+            SwitchSetting(
+                title = "Match device roundness",
+                checked = settings.matchDeviceRoundness,
+                onChange = { vm.set(Keys.MATCH_DEVICE_ROUNDNESS, it) },
+                description = "Use the screen’s corner shapes when Android reports them."
+            )
             if (settings.theme !in setOf(ThemeName.MATERIAL_EXPRESSIVE, ThemeName.METRO, ThemeName.HOLO)) {
-                SliderSetting(
-                    title = "Roundness",
-                    valueText = "${settings.roundness.roundToInt()} dp",
-                    value = settings.roundness,
-                    range = 0f..28f
-                ) { vm.set(Keys.ROUNDNESS, it) }
+                if (!LocalUsesDeviceRoundness.current) {
+                    SliderSetting(
+                        title = "Roundness",
+                        valueText = "${settings.roundness.roundToInt()} dp",
+                        value = settings.roundness,
+                        range = 0f..28f
+                    ) { vm.set(Keys.ROUNDNESS, it) }
+                }
                 SliderSetting(
                     title = "Card opacity",
                     valueText = "${(settings.cardOpacity * 100).roundToInt()}%",

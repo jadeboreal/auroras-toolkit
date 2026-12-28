@@ -1,5 +1,9 @@
 # Beta changelog
 
+## v2.7-beta.5
+
+- Appearance now matches the device's screen corners by default. Turn off **Match device roundness** to return to your theme's corner style or saved manual roundness.
+
 ## v2.7-beta.4
 
 - Published the v2.6-based rebuild as a new beta so Toolkit offers it as an update from v2.7-beta.3.
