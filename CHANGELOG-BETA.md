@@ -1,5 +1,10 @@
 # Beta changelog
 
+## v2.7-beta.6
+
+- Appearance shows the detected screen corner radius in dp, with separate values when the corners differ.
+- Home groups the Shizuku access status and actions with consistent spacing. The row wraps on narrow screens.
+
 ## v2.7-beta.5
 
 - Appearance now matches the device's screen corners by default. Turn off **Match device roundness** to return to your theme's corner style or saved manual roundness.

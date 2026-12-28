@@ -17,8 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
@@ -32,6 +34,8 @@ import dev.aurora.toolkit.data.SidebarSide
 import dev.aurora.toolkit.data.NavPosition
 import dev.aurora.toolkit.data.NavLayout
 import dev.aurora.toolkit.data.ThemeName
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -65,14 +69,20 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
             if (settings.theme.supportsCustomAccent) {
                 AccentSettings(settings.accentColor, vm::setAccentColor)
             }
-            SwitchSetting(
-                title = "Match device roundness",
-                checked = settings.matchDeviceRoundness,
-                onChange = { vm.set(Keys.MATCH_DEVICE_ROUNDNESS, it) },
-                description = "Use the screen’s corner shapes when Android reports them."
-            )
+            val deviceCorners = LocalDeviceCorners.current
+            val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+            val detectedRadius = remember(deviceCorners, locale) { cornerRadiusText(deviceCorners, locale) }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SwitchSetting(
+                    title = "Match device roundness",
+                    checked = settings.matchDeviceRoundness,
+                    onChange = { vm.set(Keys.MATCH_DEVICE_ROUNDNESS, it) },
+                    description = "Use the screen’s corner shapes when Android reports them."
+                )
+                InfoRow("Detected corner radius", detectedRadius)
+            }
             if (settings.theme !in setOf(ThemeName.MATERIAL_EXPRESSIVE, ThemeName.METRO, ThemeName.HOLO)) {
-                if (!LocalUsesDeviceRoundness.current) {
+                if (!settings.matchDeviceRoundness || deviceCorners == null) {
                     SliderSetting(
                         title = "Roundness",
                         valueText = "${settings.roundness.roundToInt()} dp",
@@ -258,6 +268,19 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
         }
     }
     ConfirmHost(confirm)
+}
+
+private fun cornerRadiusText(corners: Corners?, locale: Locale): String {
+    if (corners == null) return "Unavailable"
+    val number = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }
+    fun dp(radius: Dp) = "${number.format(radius.value)} dp"
+    val (topLeft, topRight, bottomRight, bottomLeft) = corners
+    return when {
+        topLeft == topRight && topLeft == bottomLeft && topLeft == bottomRight -> dp(topLeft)
+        topLeft == topRight && bottomLeft == bottomRight -> "Top ${dp(topLeft)}\nBottom ${dp(bottomLeft)}"
+        else -> "Top left ${dp(topLeft)}\nTop right ${dp(topRight)}\n" +
+            "Bottom left ${dp(bottomLeft)}\nBottom right ${dp(bottomRight)}"
+    }
 }
 
 @Composable

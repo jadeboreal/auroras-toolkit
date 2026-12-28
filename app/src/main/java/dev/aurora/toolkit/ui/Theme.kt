@@ -101,7 +101,7 @@ fun paletteFor(theme: ThemeName): Palette = when (theme) {
 
 val LocalPalette = staticCompositionLocalOf { paletteFor(ThemeName.AURORA) }
 private val LocalCorners = staticCompositionLocalOf { Corners(DEFAULT_ROUNDNESS.dp) }
-internal val LocalUsesDeviceRoundness = staticCompositionLocalOf { false }
+internal val LocalDeviceCorners = staticCompositionLocalOf<Corners?> { null }
 val LocalCardOpacity = staticCompositionLocalOf { 0.78f }
 val LocalInterfaceMotion = staticCompositionLocalOf { true }
 val LocalThemeName = staticCompositionLocalOf { ThemeName.AURORA }
@@ -109,7 +109,7 @@ val LocalThemeName = staticCompositionLocalOf { ThemeName.AURORA }
 @Composable
 fun shape(scale: Float = 1f): AbsoluteRoundedCornerShape = LocalCorners.current.shape(scale)
 
-private data class Corners(
+internal data class Corners(
     val topLeft: Dp,
     val topRight: Dp = topLeft,
     val bottomRight: Dp = topLeft,
@@ -172,8 +172,8 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val theme = if (settings.theme == ThemeName.AUTOMATIC) settings.theme.resolve(seasonalDate()) else settings.theme
     val staticPalette = remember(theme) { paletteFor(theme) }
-    val deviceCorners = if (settings.matchDeviceRoundness) deviceCorners() else null
-    val corners = deviceCorners ?: Corners(when (theme) {
+    val screenCorners = deviceCorners()
+    val corners = screenCorners.takeIf { settings.matchDeviceRoundness } ?: Corners(when (theme) {
         ThemeName.MATERIAL_EXPRESSIVE -> 28.dp
         ThemeName.METRO, ThemeName.HOLO -> 0.dp
         else -> settings.roundness.dp
@@ -325,7 +325,7 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalPalette provides palette,
         LocalCorners provides corners,
-        LocalUsesDeviceRoundness provides (deviceCorners != null),
+        LocalDeviceCorners provides screenCorners,
         LocalCardOpacity provides settings.cardOpacity,
         LocalContentColor provides Base.text,
         LocalThemeName provides theme,

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import dev.aurora.toolkit.core.RootState
 import dev.aurora.toolkit.core.SHIZUKU_PACKAGE
 import dev.aurora.toolkit.core.ShizukuState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     val context = LocalContext.current
@@ -79,27 +82,26 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     PageColumn("Toolkit", "Android device tools by Aurora") {
         DashboardWidgets(vm, navigate)
         GlassCard(title = "Access") {
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 StatusBadge(
                     shizukuText,
                     shizukuTone,
-                    Modifier.weight(if (shizuku == ShizukuState.MISSING) 1.6f else 1.25f, fill = false).padding(end = 3.dp),
+                    Modifier.align(Alignment.CenterVertically),
                     compact = true
                 )
                 SiteButton(
                     shizukuButton, ::onShizukuClick,
-                    modifier = Modifier.weight(if (shizuku == ShizukuState.GRANTED) 0.75f else 1f, fill = false)
-                        .padding(start = 2.dp, end = if (shizuku == ShizukuState.MISSING) 0.dp else 2.dp),
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     compact = true
                 )
                 if (shizuku != ShizukuState.MISSING) {
                     SiteButton(
                         "Built-in Shizuku", { navigate(Page.SHIZUKU) },
-                        modifier = Modifier.weight(1.25f, fill = false).padding(start = 3.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                         compact = true
                     )
                 }
