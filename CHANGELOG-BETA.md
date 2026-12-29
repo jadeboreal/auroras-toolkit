@@ -1,5 +1,10 @@
 # Beta changelog
 
+## v2.7-beta.7
+
+- The updater can resolve GitHub through Cloudflare over HTTPS when the device's DNS lookup fails.
+- Refresh and Built-in Shizuku sit together at the end of the Home access row and wrap on narrow screens.
+
 ## v2.7-beta.6
 
 - Appearance shows the detected screen corner radius in dp, with separate values when the corners differ.

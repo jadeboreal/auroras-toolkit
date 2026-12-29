@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -14,6 +13,8 @@ import java.util.Locale;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -55,12 +56,13 @@ public final class ToolkitUpdates {
         boolean hasNext;
         int page = 1;
         do {
-            HttpURLConnection connection = openConnection(new URL(RELEASES_API + "?per_page=100&page=" + page));
-            try {
-                connection.setRequestProperty("Accept", "application/vnd.github+json");
-                int status = connection.getResponseCode();
+            String url = RELEASES_API + "?per_page=100&page=" + page;
+            try (Response response = ToolkitUpdateHttp.get(url, "application/vnd.github+json")) {
+                int status = response.code();
                 if (status != HttpURLConnection.HTTP_OK) throw new IOException("GitHub returned HTTP " + status);
-                try (InputStream input = connection.getInputStream()) {
+                ResponseBody body = response.body();
+                if (body == null) throw new IOException("GitHub returned an empty response");
+                try (InputStream input = body.byteStream()) {
                     ByteArrayOutputStream output = new ByteArrayOutputStream();
                     byte[] buffer = new byte[8192];
                     int size;
@@ -71,22 +73,12 @@ public final class ToolkitUpdates {
                     JSONArray batch = new JSONArray(new String(output.toByteArray(), StandardCharsets.UTF_8));
                     for (int i = 0; i < batch.length(); i++) releases.put(batch.get(i));
                 }
-                String links = connection.getHeaderField("Link");
+                String links = response.header("Link");
                 hasNext = links != null && links.contains("rel=\"next\"");
-            } finally {
-                connection.disconnect();
             }
             page++;
         } while (hasNext);
         return releases;
-    }
-
-    static HttpURLConnection openConnection(URL url) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setRequestProperty("User-Agent", "AuroraToolkitApp");
-        connection.setConnectTimeout(10_000);
-        connection.setReadTimeout(15_000);
-        return connection;
     }
 
     public static final class Release {

@@ -23,8 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.aurora.toolkit.ToolkitViewModel
 import dev.aurora.toolkit.core.RootState
@@ -82,28 +85,34 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
     PageColumn("Toolkit", "Android device tools by Aurora") {
         DashboardWidgets(vm, navigate)
         GlassCard(title = "Access") {
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                StatusBadge(
-                    shizukuText,
-                    shizukuTone,
-                    Modifier.align(Alignment.CenterVertically),
-                    compact = true
+            Layout(
+                modifier = Modifier.fillMaxWidth(),
+                content = {
+                    StatusBadge(shizukuText, shizukuTone, compact = true)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SiteButton(shizukuButton, ::onShizukuClick, compact = true)
+                        if (shizuku != ShizukuState.MISSING) {
+                            SiteButton("Built-in Shizuku", { navigate(Page.SHIZUKU) }, compact = true)
+                        }
+                    }
+                }
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val status = measurables[0].measure(loose)
+                val actions = measurables[1].measure(loose)
+                val rowWidth = status.width + 8.dp.roundToPx() + actions.width
+                val width = constraints.constrainWidth(rowWidth)
+                val sameLine = rowWidth <= width
+                val actionsTop = status.height + 4.dp.roundToPx()
+                val height = constraints.constrainHeight(
+                    if (sameLine) maxOf(status.height, actions.height) else actionsTop + actions.height
                 )
-                SiteButton(
-                    shizukuButton, ::onShizukuClick,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    compact = true
-                )
-                if (shizuku != ShizukuState.MISSING) {
-                    SiteButton(
-                        "Built-in Shizuku", { navigate(Page.SHIZUKU) },
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                        compact = true
-                    )
+                layout(width, height) {
+                    status.placeRelative(0, if (sameLine) (height - status.height) / 2 else 0)
+                    actions.placeRelative(width - actions.width, if (sameLine) (height - actions.height) / 2 else actionsTop)
                 }
             }
             Row(

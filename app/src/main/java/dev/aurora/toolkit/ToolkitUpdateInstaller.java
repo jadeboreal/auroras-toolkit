@@ -13,9 +13,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.Arrays;
 import java.util.HashSet;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 public final class ToolkitUpdateInstaller {
     private static final long MAX_BYTES = 256L * 1024 * 1024;
@@ -46,16 +47,14 @@ public final class ToolkitUpdateInstaller {
 
     private static String openRelease(Context context, String url, boolean requireOlder) throws IOException {
         if (!ToolkitUpdates.isReleaseApk(url)) throw new IOException("Invalid GitHub update link");
-        HttpURLConnection connection = ToolkitUpdates.openConnection(new URL(url));
-        try {
-            connection.setRequestProperty("Accept", "application/octet-stream");
-            int status = connection.getResponseCode();
+        try (Response response = ToolkitUpdateHttp.get(url, "application/octet-stream")) {
+            int status = response.code();
             if (status != HttpURLConnection.HTTP_OK) throw new IOException("GitHub returned HTTP " + status);
-            try (InputStream input = connection.getInputStream()) {
-                stage(context, input, connection.getContentLengthLong(), requireOlder);
+            ResponseBody body = response.body();
+            if (body == null) throw new IOException("GitHub returned an empty download");
+            try (InputStream input = body.byteStream()) {
+                stage(context, input, body.contentLength(), requireOlder);
             }
-        } finally {
-            connection.disconnect();
         }
         return openPending(context, false);
     }

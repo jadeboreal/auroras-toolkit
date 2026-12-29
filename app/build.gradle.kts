@@ -51,8 +51,8 @@ android {
         applicationId = "dev.aurora.toolkit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "v2.7-beta.6"
+        versionCode = 35
+        versionName = "v2.7-beta.7"
     }
 
     buildTypes {
@@ -98,6 +98,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation(project(":api"))
     implementation(project(":provider"))
     implementation(project(":server"))
