@@ -201,16 +201,17 @@ private fun UpdateReleaseBanner(release: ToolkitUpdates.Release?, available: Boo
     val lines = remember(release?.notes) {
         release?.notes.orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
     }
+    val bannerBackground = if (palette.onButton == Color.Black) Modifier.background(palette.button)
+        else Modifier.background(Brush.horizontalGradient(listOf(palette.button, palette.link.copy(alpha = 0.30f))))
     GlassCard {
         Column(
-            Modifier.fillMaxWidth().clip(shape()).background(
-                Brush.horizontalGradient(listOf(palette.button, palette.link.copy(alpha = 0.30f)))
-            ).then(if (onBannerTap != null) Modifier.clickable(onClick = onBannerTap) else Modifier).padding(16.dp),
+            Modifier.fillMaxWidth().clip(shape()).then(bannerBackground)
+                .then(if (onBannerTap != null) Modifier.clickable(onClick = onBannerTap) else Modifier).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(if (available) "Update available" else if (release == null) "Installed version" else "Latest channel release", color = Color.White,
+            Text(if (available) "Update available" else if (release == null) "Installed version" else "Latest channel release", color = palette.onButton,
                 style = MaterialTheme.typography.labelLarge)
-            Text(release?.versionName ?: CURRENT_APP_VERSION, preserveCase = true, color = Color.White,
+            Text(release?.versionName ?: CURRENT_APP_VERSION, preserveCase = true, color = palette.onButton,
                 style = MaterialTheme.typography.headlineMedium)
         }
         if (release == null) return@GlassCard

@@ -106,7 +106,7 @@ fun FlashPage(vm: ToolkitViewModel) {
                             shape = shape(),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = palette.button,
-                                selectedLabelColor = Color.White,
+                                selectedLabelColor = palette.onButton,
                                 containerColor = Base.field,
                                 labelColor = Base.text
                             )

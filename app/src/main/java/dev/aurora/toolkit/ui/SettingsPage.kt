@@ -63,25 +63,35 @@ fun SettingsPage(vm: ToolkitViewModel, onNavigate: (Page) -> Unit = {}) {
                 onSelect = { vm.set(Keys.THEME, it.name) }
             )
             if (settings.theme == ThemeName.AUTOMATIC) {
-                InfoRow("Active theme", LocalThemeName.current.label)
-                if (settings.showDescriptions) Muted("Halloween in October through November 1, Christmas from December 1 to 26, and Aurora the rest of the year.")
+                val activeTheme = LocalThemeName.current
+                InfoRow("Active theme", if (activeTheme == ThemeName.AUTOMATIC) "Green" else activeTheme.label)
+                if (settings.showDescriptions) Muted("Halloween in October through November 1, Christmas from December 1 to 26, and green the rest of the year.")
             }
             if (settings.theme.supportsCustomAccent) {
                 AccentSettings(settings.accentColor, vm::setAccentColor)
+                SwitchSetting(
+                    "Old accent colors",
+                    settings.oldAccentColors,
+                    { vm.set(Keys.OLD_ACCENT_COLORS, it) },
+                    description = "Use the previous tinted accent colors."
+                )
             }
+            val squareCorners = LocalThemeName.current.usesSquareCorners
             val deviceCorners = LocalDeviceCorners.current
             val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
             val detectedRadius = remember(deviceCorners, locale) { cornerRadiusText(deviceCorners, locale) }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SwitchSetting(
                     title = "Match device roundness",
-                    checked = settings.matchDeviceRoundness,
+                    checked = settings.matchDeviceRoundness && !squareCorners,
                     onChange = { vm.set(Keys.MATCH_DEVICE_ROUNDNESS, it) },
-                    description = "Use the screen’s corner shapes when Android reports them."
+                    description = if (squareCorners) "This theme uses square corners."
+                        else "Use the screen’s corner shapes when Android reports them.",
+                    enabled = !squareCorners
                 )
                 InfoRow("Detected corner radius", detectedRadius)
             }
-            if (settings.theme !in setOf(ThemeName.MATERIAL_EXPRESSIVE, ThemeName.METRO, ThemeName.HOLO)) {
+            if (!squareCorners && settings.theme != ThemeName.MATERIAL_EXPRESSIVE) {
                 if (!settings.matchDeviceRoundness || deviceCorners == null) {
                     SliderSetting(
                         title = "Roundness",

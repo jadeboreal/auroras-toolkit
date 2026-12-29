@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -65,7 +66,8 @@ data class Palette(
     val hover: Color,
     val button: Color,
     val link: Color,
-    val glow: Color
+    val glow: Color,
+    val onButton: Color = Color.White
 )
 
 object Base {
@@ -79,7 +81,10 @@ object Base {
 }
 
 fun paletteFor(theme: ThemeName): Palette = when (theme) {
-    ThemeName.AUTOMATIC, ThemeName.AURORA -> Palette(
+    ThemeName.AUTOMATIC -> Palette(
+        Color(0xFF142C22), Color(0xFF254737), Color(0xFF24583E), Color(0xFF91EAB5), Color(0xFF64CF92)
+    )
+    ThemeName.AURORA -> Palette(
         Color(0xFF172234), Color(0xFF27354C), Color(0xFF244A45), Color(0xFFA6F5DE), Color(0xFFC4B5FD)
     )
     ThemeName.HALLOWEEN -> Palette(
@@ -89,10 +94,10 @@ fun paletteFor(theme: ThemeName): Palette = when (theme) {
         Color(0xFF18332C), Color(0xFF28493E), Color(0xFF2C5543), Color(0xFFA7E4C2), Color(0xFFCA6874)
     )
     ThemeName.METRO -> Palette(
-        Color(0xFF20232A), Color(0xFF293648), Color(0xFF224FCC), Color(0xFF91B5FF), Color(0xFF2E63F0)
+        Color(0xFF171717), Color(0xFF1766AA), Color(0xFF125DA3), Color(0xFF75BFFF), Color(0xFF0078D4)
     )
     ThemeName.HOLO -> Palette(
-        Color(0xFF22282C), Color(0xFF2C353B), Color(0xFF264755), Color(0xFF43CCF8), Color(0xFF24A8CE)
+        Color(0xFF242424), Color(0xFF234653), Color(0xFF333333), Color(0xFF33B5E5), Color(0xFF0099CC)
     )
     ThemeName.MATERIAL_EXPRESSIVE -> Palette(
         Color(0x669C27B0), Color(0x88E91E63), Color(0x999C27B0), Color(0xFFFF80AB), Color(0x669C27B0)
@@ -173,11 +178,12 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val theme = if (settings.theme == ThemeName.AUTOMATIC) settings.theme.resolve(seasonalDate()) else settings.theme
     val staticPalette = remember(theme) { paletteFor(theme) }
     val screenCorners = deviceCorners()
-    val corners = screenCorners.takeIf { settings.matchDeviceRoundness } ?: Corners(when (theme) {
-        ThemeName.MATERIAL_EXPRESSIVE -> 28.dp
-        ThemeName.METRO, ThemeName.HOLO -> 0.dp
-        else -> settings.roundness.dp
-    })
+    val corners = when {
+        theme.usesSquareCorners -> Corners(0.dp)
+        settings.matchDeviceRoundness && screenCorners != null -> screenCorners
+        theme == ThemeName.MATERIAL_EXPRESSIVE -> Corners(28.dp)
+        else -> Corners(settings.roundness.dp)
+    }
     val galaxyFont by produceState<android.graphics.Typeface?>(null, context, settings.galaxyAppFont) {
         value = settings.galaxyAppFont?.let { packageName ->
             withContext(Dispatchers.IO) { GalaxyFonts.typeface(context, packageName) }
@@ -193,8 +199,9 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
         AppFont.MONOSPACE -> FontFamily.Monospace
     }
     val typography = remember(family, settings.boldText, theme) {
+        val defaultFamily = family ?: FontFamily.SansSerif.takeIf { theme.usesSquareCorners }
         fun styled(style: TextStyle, metroHeading: Boolean = false) = style.copy(
-            fontFamily = family ?: style.fontFamily,
+            fontFamily = defaultFamily ?: style.fontFamily,
             fontWeight = when {
                 settings.boldText -> FontWeight.Bold
                 metroHeading && theme == ThemeName.METRO -> FontWeight.Light
@@ -202,10 +209,13 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
             }
         )
         val base = Typography()
+        val smallDisplay = if (theme == ThemeName.METRO) {
+            base.displaySmall.copy(fontSize = 40.sp, lineHeight = 46.sp)
+        } else base.displaySmall
         base.copy(
             displayLarge = styled(base.displayLarge, true),
             displayMedium = styled(base.displayMedium, true),
-            displaySmall = styled(base.displaySmall, true),
+            displaySmall = styled(smallDisplay, true),
             headlineLarge = styled(base.headlineLarge, true),
             headlineMedium = styled(base.headlineMedium, true),
             headlineSmall = styled(base.headlineSmall, true),
@@ -269,27 +279,32 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
                 onPrimary = Color.Black,
                 secondary = staticPalette.link,
                 background = when (theme) {
-                    ThemeName.METRO -> Color(0xFF101115)
-                    ThemeName.HOLO -> Color(0xFF0B0F11)
+                    ThemeName.AUTOMATIC -> Color(0xFF0D2117)
+                    ThemeName.METRO -> Color(0xFF080808)
+                    ThemeName.HOLO -> Color(0xFF101010)
                     ThemeName.HALLOWEEN -> Color(0xFF16101A)
                     ThemeName.CHRISTMAS -> Color(0xFF0D201A)
                     else -> Color(0xFF0F1218)
                 },
                 onBackground = Base.text,
                 surface = when (theme) {
-                    ThemeName.HALLOWEEN, ThemeName.CHRISTMAS -> staticPalette.primary
+                    ThemeName.AUTOMATIC, ThemeName.METRO, ThemeName.HOLO, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS -> staticPalette.primary
                     else -> Color(0xFF141820)
                 },
                 onSurface = Base.text,
-                surfaceVariant = Color(0xFF222736),
+                surfaceVariant = if (theme.usesSquareCorners || theme == ThemeName.AUTOMATIC) staticPalette.primary else Color(0xFF222736),
                 onSurfaceVariant = Base.muted,
                 outline = Color(0x40FFFFFF)
             )
         }
     }
     val customAccent = settings.accentColor?.takeIf { settings.theme.supportsCustomAccent }
-    val accent = remember(customAccent, themeColors) {
-        customAccent?.let { AccentTones(accentSwatch(it), themeColors.surfaceVariant) }
+    val accent = remember(customAccent, theme, themeColors, settings.oldAccentColors) {
+        customAccent?.let {
+            val surface = if (settings.oldAccentColors && theme == ThemeName.METRO) Color(0xFF222736)
+                else themeColors.surfaceVariant
+            AccentTones(accentSwatch(it), surface, settings.oldAccentColors)
+        }
     }
     val colors = remember(themeColors, accent) {
         accent?.let {
@@ -297,11 +312,11 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
                 primary = it.foreground,
                 onPrimary = Color.Black,
                 primaryContainer = it.container,
-                onPrimaryContainer = Color.White,
+                onPrimaryContainer = it.onContainer,
                 secondary = it.foreground,
                 onSecondary = Color.Black,
                 secondaryContainer = it.container,
-                onSecondaryContainer = Color.White,
+                onSecondaryContainer = it.onContainer,
                 surfaceTint = it.foreground
             )
         } ?: themeColors
@@ -316,7 +331,7 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
                 glow = themeColors.primary.copy(alpha = 0.35f)
             )
         } else staticPalette
-        accent?.let { default.copy(button = it.container, link = it.foreground) } ?: default
+        accent?.let { default.copy(button = it.container, link = it.foreground, onButton = it.onContainer) } ?: default
     }
     val shapes = remember(corners) {
         val regular = corners.shape()
@@ -337,13 +352,17 @@ fun ToolkitTheme(settings: AppSettings, content: @Composable () -> Unit) {
 
 internal fun accentSwatch(hex: String): Color = Color(hex.removePrefix("#").toInt(16) or 0xFF000000.toInt())
 
-internal class AccentTones(seed: Color, surface: Color) {
+internal class AccentTones(seed: Color, surface: Color, oldStyle: Boolean) {
     val foreground = (0..20).asSequence()
         .map { lerp(seed, Color.White, it / 20f) }
         .firstOrNull { (it.luminance() + 0.05f) / (surface.luminance() + 0.05f) >= 4.5f }
         ?: Color.White
-    val container = lerp(seed, Color.Black, 0.67f)
+    val container = if (oldStyle) lerp(seed, Color.Black, 0.67f) else seed
+    val onContainer = if (oldStyle) Color.White else readableAccentContent(container)
 }
+
+internal fun readableAccentContent(background: Color): Color =
+    if (background.luminance() >= 0.179f) Color.Black else Color.White
 
 @Composable
 fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Unit) {
@@ -358,7 +377,7 @@ fun AppBackground(settings: AppSettings, content: @Composable BoxScope.() -> Uni
     val palette = LocalPalette.current
     val backdrop = remember(theme, background, palette) {
         when (theme) {
-            ThemeName.HALLOWEEN, ThemeName.CHRISTMAS ->
+            ThemeName.AUTOMATIC, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS ->
                 Brush.verticalGradient(listOf(palette.primary, background, palette.glow.copy(alpha = 0.18f)))
             ThemeName.AURORA ->
                 Brush.verticalGradient(listOf(Color(0xFF222842), background, Color(0xFF111C26)))

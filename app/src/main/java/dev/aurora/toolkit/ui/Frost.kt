@@ -1,6 +1,7 @@
 package dev.aurora.toolkit.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
@@ -53,6 +54,10 @@ internal fun FrostedBackdrop(
     surface: Color = LocalPalette.current.primary,
     card: Boolean = false
 ) {
+    if (LocalThemeName.current.usesSquareCorners) {
+        Spacer(modifier.background(surface.copy(alpha = 1f)))
+        return
+    }
     val scene = LocalWallpaperScene.current
     var origin by remember { mutableStateOf(IntOffset.Zero) }
     Spacer(

@@ -1,5 +1,11 @@
 # Beta changelog
 
+## v2.7-beta.8
+
+- Windows Metro and Android Holo use sharper, era-inspired controls and automatically use square corners.
+- Automatic uses a green palette outside the Halloween and Christmas seasons.
+- Custom accent fills use the selected color. Old accent colors restores the previous tinted style.
+
 ## v2.7-beta.7
 
 - The updater can resolve GitHub through Cloudflare over HTTPS when the device's DNS lookup fails.

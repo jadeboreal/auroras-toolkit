@@ -71,10 +71,8 @@ internal fun HorizontalNavigation(current: Page, style: NavStyle, layout: NavLay
     val scrollState = rememberScrollState()
     val motion = LocalInterfaceMotion.current
     val labels = tabs.map { page ->
-        when {
-            page == null -> "more"
-            else -> page.title.lowercase(java.util.Locale.ROOT)
-        }
+        val title = page?.title ?: "More"
+        if (holo) title.uppercase(java.util.Locale.ROOT) else title.lowercase(java.util.Locale.ROOT)
     }
     val widths = labels.mapIndexed { index, label ->
         if (style == NavStyle.ICONS || tabs[index] == Page.HOME) 46.dp else with(density) { measurer.measure(AnnotatedString(label), style = labelStyle, maxLines = 1).size.width.toDp() } + 24.dp
@@ -99,7 +97,7 @@ internal fun HorizontalNavigation(current: Page, style: NavStyle, layout: NavLay
                 tabs.forEachIndexed { index, page ->
                     val selected = if (page != null) page == current else current !in compactPages
                     val selectionColor by animateColorAsState(
-                        if (selected) palette.button else Color.Transparent,
+                        if (selected) (if (holo) palette.hover else palette.button) else Color.Transparent,
                         if (motion) tween(180) else snap(), label = "tab selection"
                     )
                     Box(
@@ -113,7 +111,11 @@ internal fun HorizontalNavigation(current: Page, style: NavStyle, layout: NavLay
                             .semantics { contentDescription = (page?.title ?: "More").lowercase(java.util.Locale.ROOT) },
                         contentAlignment = Alignment.Center
                     ) {
-                        val tint = if (holo && selected) palette.link else Color.White
+                        val tint = when {
+                            selected && holo -> palette.link
+                            selected -> palette.onButton
+                            else -> Color.White
+                        }
                         if (style == NavStyle.ICONS || page == Page.HOME) {
                             TabIcon(page, tint, 22.dp * fontScale.coerceAtLeast(0.72f))
                         } else Text(
@@ -121,7 +123,8 @@ internal fun HorizontalNavigation(current: Page, style: NavStyle, layout: NavLay
                             style = labelStyle.copy(fontSize = labelStyle.fontSize * fontScale),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = tint
+                            color = tint,
+                            preserveCase = holo
                         )
                         if (holo && selected) {
                             HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = palette.link, thickness = 2.dp)
@@ -219,14 +222,19 @@ private fun SidebarTab(
     slotHeight: Dp? = null
 ) {
     val palette = LocalPalette.current
+    val holo = LocalThemeName.current == ThemeName.HOLO
     val motion = LocalInterfaceMotion.current
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val color by animateColorAsState(
-        if (selected) palette.button else Color.Transparent,
+        if (selected) (if (holo) palette.hover else palette.button) else Color.Transparent,
         if (motion) tween(180) else snap(),
         label = "sidebar selection"
     )
-    val tint = if (selected && LocalThemeName.current == ThemeName.HOLO) palette.link else Color.White
+    val tint = when {
+        selected && holo -> palette.link
+        selected -> palette.onButton
+        else -> Color.White
+    }
     val title = page?.title ?: "More"
     val showLabels = style == NavStyle.LABELS
     val showIcon = !showLabels || slotHeight == null || slotHeight >= 56.dp
@@ -248,14 +256,18 @@ private fun SidebarTab(
             if (showLabels) {
                 val scale = if (slotHeight != null && slotHeight < 36.dp) (slotHeight / 36.dp).coerceIn(0.7f, 1f) else 1f
                 Text(
-                    title,
+                    if (holo) title.uppercase(java.util.Locale.ROOT) else title,
                     color = tint,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * scale),
                     textAlign = TextAlign.Center,
+                    preserveCase = holo,
                     maxLines = if (slotHeight != null && slotHeight < 36.dp) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (holo && selected) {
+            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(2.dp).background(palette.link))
         }
         if (page == null) {
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

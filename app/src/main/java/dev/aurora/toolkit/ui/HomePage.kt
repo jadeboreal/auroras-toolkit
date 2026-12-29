@@ -135,14 +135,15 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
         TargetCard(vm)
 
         val tools = Page.entries.filter { it.tool }
+        val holo = settings.theme == ThemeName.HOLO
         if (settings.theme == ThemeName.METRO) {
             MetroToolTiles(tools, navigate)
         } else {
             tools.forEach { page ->
                 GlassCard(onClick = { navigate(page) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        TabIcon(page, MaterialTheme.colorScheme.onSurface, 21.dp)
-                        Text(page.title, style = MaterialTheme.typography.titleMedium)
+                        TabIcon(page, if (holo) LocalPalette.current.link else MaterialTheme.colorScheme.onSurface, 21.dp)
+                        Text(page.title, style = MaterialTheme.typography.titleMedium, preserveCase = holo)
                     }
                     if (settings.showDescriptions) Muted(page.description)
                 }
@@ -168,7 +169,7 @@ fun HomePage(vm: ToolkitViewModel, navigate: (Page) -> Unit) {
 
 @Composable
 private fun MetroToolTiles(tools: List<Page>, navigate: (Page) -> Unit) {
-    val colors = listOf(Color(0xFF284AC5), Color(0xFF006B67), Color(0xFF6E398A), Color(0xFF294766))
+    val colors = listOf(Color(0xFF0067C0), Color(0xFF007567), Color(0xFF7440B0), Color(0xFFA63428), Color(0xFF387626))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tools.chunked(2).forEachIndexed { index, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -180,7 +181,7 @@ private fun MetroToolTiles(tools: List<Page>, navigate: (Page) -> Unit) {
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         TabIcon(page, Color.White, 25.dp)
-                        Text(page.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(page.title, style = MaterialTheme.typography.titleMedium, color = Color.White, preserveCase = true)
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))

@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
-import dev.aurora.toolkit.data.ThemeName
 import java.util.function.Consumer
 
 @Composable
@@ -44,7 +43,7 @@ internal fun FrostedAlertDialog(
             onDispose { manager.removeCrossWindowBlurEnabledListener(listener) }
         } else onDispose { }
     }
-    val flat = LocalThemeName.current in setOf(ThemeName.HOLO, ThemeName.METRO)
+    val flat = LocalThemeName.current.usesSquareCorners
     AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = confirmButton,
@@ -54,7 +53,7 @@ internal fun FrostedAlertDialog(
         titleContentColor = titleContentColor,
         textContentColor = textContentColor,
         title = {
-            BlurDialogWindow(blurSupported)
+            BlurDialogWindow(blurSupported && !flat)
             title()
         },
         text = text

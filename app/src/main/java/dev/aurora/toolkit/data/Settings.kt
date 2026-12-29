@@ -31,11 +31,14 @@ enum class ThemeName(val label: String) {
     val supportsCustomAccent: Boolean
         get() = this == AURORA || this == METRO || this == MATERIAL_EXPRESSIVE
 
+    val usesSquareCorners: Boolean
+        get() = this == METRO || this == HOLO
+
     fun resolve(date: LocalDate): ThemeName = when {
         this != AUTOMATIC -> this
         date.month == Month.OCTOBER || (date.month == Month.NOVEMBER && date.dayOfMonth == 1) -> HALLOWEEN
         date.month == Month.DECEMBER && date.dayOfMonth <= 26 -> CHRISTMAS
-        else -> AURORA
+        else -> AUTOMATIC
     }
 }
 
@@ -78,6 +81,7 @@ enum class UpdateChannel(val label: String) {
 data class AppSettings(
     val theme: ThemeName = ThemeName.AUTOMATIC,
     val accentColor: String? = null,
+    val oldAccentColors: Boolean = false,
     val roundness: Float = DEFAULT_ROUNDNESS,
     val matchDeviceRoundness: Boolean = true,
     val cardOpacity: Float = 0.78f,
@@ -113,6 +117,7 @@ data class AppSettings(
 object Keys {
     val THEME = stringPreferencesKey("theme")
     val ACCENT_COLOR = stringPreferencesKey("accent_color")
+    val OLD_ACCENT_COLORS = booleanPreferencesKey("old_accent_colors")
     val ROUNDNESS = floatPreferencesKey("roundness")
     val MATCH_DEVICE_ROUNDNESS = booleanPreferencesKey("match_device_roundness")
     val CARD_OPACITY = floatPreferencesKey("card_opacity")
@@ -154,6 +159,7 @@ private fun Preferences.toSettings(): AppSettings {
     return AppSettings(
         theme = enumOf(Keys.THEME, d.theme),
         accentColor = normalizeAccentColor(this[Keys.ACCENT_COLOR]),
+        oldAccentColors = this[Keys.OLD_ACCENT_COLORS] ?: d.oldAccentColors,
         roundness = this[Keys.ROUNDNESS] ?: d.roundness,
         matchDeviceRoundness = this[Keys.MATCH_DEVICE_ROUNDNESS] ?: d.matchDeviceRoundness,
         cardOpacity = this[Keys.CARD_OPACITY] ?: d.cardOpacity,

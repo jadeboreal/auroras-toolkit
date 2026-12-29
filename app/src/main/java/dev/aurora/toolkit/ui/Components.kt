@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -75,7 +76,7 @@ fun PageColumn(title: String?, subtitle: String? = null, content: @Composable Co
     val theme = LocalThemeName.current
     val metro = theme == ThemeName.METRO
     val holo = theme == ThemeName.HOLO
-    val aurora = theme in setOf(ThemeName.AURORA, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS)
+    val aurora = theme in setOf(ThemeName.AUTOMATIC, ThemeName.AURORA, ThemeName.HALLOWEEN, ThemeName.CHRISTMAS)
     val scroll = rememberScrollState()
     Box(
         Modifier.fillMaxSize().navigationBarsPadding().imePadding()
@@ -92,14 +93,18 @@ fun PageColumn(title: String?, subtitle: String? = null, content: @Composable Co
         ) {
             if (title != null) {
                 Box(Modifier.fillMaxWidth().clip(shape())) {
-                    FrostedBackdrop(Modifier.matchParentSize())
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    if (!metro) FrostedBackdrop(Modifier.matchParentSize())
+                    Column(Modifier.padding(horizontal = if (metro) 0.dp else 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = title,
                             style = if (metro || aurora) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
-                            color = if (holo) LocalPalette.current.link else Color.Unspecified,
-                            fontWeight = if (metro) null else FontWeight.Bold,
+                            fontWeight = when {
+                                metro -> null
+                                holo -> FontWeight.Medium
+                                else -> FontWeight.Bold
+                            },
+                            preserveCase = metro || holo,
                             textAlign = if (metro || holo || aurora) TextAlign.Start else TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -137,7 +142,7 @@ fun GlassCard(
     val isMaterialTheme = themeName == ThemeName.MATERIAL_EXPRESSIVE
     val resize = if (LocalInterfaceMotion.current && !LocalNavigationResizing.current) Modifier.animateContentSize(tween(220)) else Modifier
 
-    val flatTheme = themeName == ThemeName.METRO || themeName == ThemeName.HOLO
+    val flatTheme = themeName.usesSquareCorners
     val surface = if (isMaterialTheme) MaterialTheme.colorScheme.surfaceVariant else palette.primary
     val border = if (isMaterialTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else Base.border
 
@@ -164,11 +169,21 @@ fun GlassCard(
             if (title != null) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isMaterialTheme) MaterialTheme.colorScheme.onSurfaceVariant else Base.text
+                    style = if (themeName == ThemeName.HOLO) MaterialTheme.typography.labelLarge
+                        else MaterialTheme.typography.titleMedium,
+                    fontWeight = if (themeName == ThemeName.METRO) FontWeight.Medium else FontWeight.Bold,
+                    color = when {
+                        themeName == ThemeName.HOLO -> palette.link
+                        isMaterialTheme -> MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> Base.text
+                    },
+                    preserveCase = flatTheme
                 )
-                HorizontalDivider(color = if (isMaterialTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.25f) else Color(0x14FFFFFF))
+                HorizontalDivider(color = when {
+                    themeName == ThemeName.HOLO -> palette.link.copy(alpha = 0.55f)
+                    isMaterialTheme -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    else -> Color(0x14FFFFFF)
+                })
             }
             content()
         }
@@ -189,10 +204,18 @@ fun SiteButton(
     danger: Boolean = false,
     compact: Boolean = false
 ) {
-    val container = if (danger) Base.danger else LocalPalette.current.button
+    val theme = LocalThemeName.current
+    val palette = LocalPalette.current
+    val fill = if (danger) Base.danger else palette.button
+    val ink = if (danger) Color.White else palette.onButton
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
-    val motion = LocalInterfaceMotion.current
+    val container = when {
+        pressed && !danger && theme == ThemeName.HOLO -> palette.hover
+        pressed && !danger && theme == ThemeName.METRO -> lerp(fill, ink, 0.14f)
+        else -> fill
+    }
+    val motion = LocalInterfaceMotion.current && !theme.usesSquareCorners
     val scale by animateFloatAsState(if (pressed && motion) 0.97f else 1f, tween(if (motion) 130 else 0), label = "button press")
     Button(
         onClick = onClick,
@@ -202,11 +225,15 @@ fun SiteButton(
         shape = shape(),
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
-            contentColor = Color.White,
+            contentColor = ink,
             disabledContainerColor = container.copy(alpha = container.alpha * 0.4f),
-            disabledContentColor = Color.White.copy(alpha = 0.4f)
+            disabledContentColor = ink.copy(alpha = 0.4f)
         ),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = if (enabled) 0.28f else 0.12f)),
+        border = when (theme) {
+            ThemeName.METRO -> null
+            ThemeName.HOLO -> BorderStroke(1.dp, if (pressed && enabled) palette.link else Color(0xFF535353))
+            else -> BorderStroke(1.dp, Color.White.copy(alpha = if (enabled) 0.28f else 0.12f))
+        },
         contentPadding = if (compact) PaddingValues(horizontal = 7.dp, vertical = 5.dp)
             else PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     ) {
@@ -340,7 +367,7 @@ fun <T> ChoiceRow(
                     shape = shape(),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = palette.button,
-                        selectedLabelColor = Color.White,
+                        selectedLabelColor = palette.onButton,
                         containerColor = Base.field,
                         labelColor = Base.text
                     )
@@ -447,7 +474,7 @@ fun TargetCard(vm: ToolkitViewModel) {
                     shape = shape(),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = palette.button,
-                        selectedLabelColor = Color.White,
+                        selectedLabelColor = palette.onButton,
                         containerColor = Base.field,
                         labelColor = Base.text
                     )
