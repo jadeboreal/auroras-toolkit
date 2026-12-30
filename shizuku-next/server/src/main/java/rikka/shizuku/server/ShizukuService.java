@@ -439,8 +439,9 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             throw new SecurityException("Request package " + requestPackageName + "does not belong to uid " + callingUid);
         }
 
-        if (!MANAGER_APPLICATION_ID.equals(requestPackageName)) {
-            throw new SecurityException("The embedded service is private to Toolkit");
+        boolean manager = isManagerAppId(callingUid) && MANAGER_APPLICATION_ID.equals(requestPackageName);
+        if (!manager && !isShizukuClient(requestPackageName, UserHandleCompat.getUserId(callingUid))) {
+            throw new SecurityException("The client must declare the Shizuku API permission");
         }
 
         // Reuse the process’s client record on reconnect.
@@ -453,6 +454,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 LOGGER.w("Add client failed");
                 return;
             }
+            if (manager) clientRecord.allowed = true;
         }
 
         LOGGER.d("attachApplication: %s %d %d", requestPackageName, callingUid, callingPid);
@@ -471,13 +473,18 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         reply.putInt(BIND_APPLICATION_SERVER_VERSION, replyServerVersion);
         reply.putString(BIND_APPLICATION_SERVER_SECONTEXT, OsUtils.getSELinuxContext());
         reply.putInt(BIND_APPLICATION_SERVER_PATCH_VERSION, ShizukuApiConstants.SERVER_PATCH_VERSION);
-        reply.putBoolean(BIND_APPLICATION_PERMISSION_GRANTED, true);
+        reply.putBoolean(BIND_APPLICATION_PERMISSION_GRANTED, clientRecord.allowed);
         reply.putBoolean(BIND_APPLICATION_SHOULD_SHOW_REQUEST_PERMISSION_RATIONALE, false);
         try {
             application.bindApplication(reply);
         } catch (Throwable e) {
             LOGGER.w(e, "attachApplication");
         }
+    }
+
+    private static boolean isShizukuClient(String packageName, int userId) {
+        PackageInfo app = Android17Compat.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS, userId);
+        return app != null && app.requestedPermissions != null && ArraysKt.contains(app.requestedPermissions, PERMISSION);
     }
 
     private static final long PROMPT_TIMEOUT_MS = 120_000;
@@ -507,7 +514,15 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         // and the action the manifest declares under it. A hidden copy is a rename of both.
         String token = UUID.randomUUID().toString();
         PermissionRequest request = new PermissionRequest(clientRecord, requestCode, ai);
-        permissionRequests.put(token, request);
+        synchronized (permissionRequests) {
+            for (PermissionRequest existing : permissionRequests.values()) {
+                if (existing.client == clientRecord) {
+                    if (existing.code != requestCode) clientRecord.dispatchRequestPermissionResult(requestCode, false);
+                    return;
+                }
+            }
+            permissionRequests.put(token, request);
+        }
         mainHandler.postDelayed(() -> {
             if (permissionRequests.remove(token, request)) {
                 request.client.dispatchRequestPermissionResult(request.code, false);
@@ -564,55 +579,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             configManager.update(requestUid, packages, ConfigManager.MASK_PERMISSION, allowed ? ConfigManager.FLAG_ALLOWED : ConfigManager.FLAG_DENIED);
         }
 
-        if (!onetime && allowed) {
-            int userId = UserHandleCompat.getUserId(requestUid);
-
-            for (String packageName : PackageManagerApis.getPackagesForUidNoThrow(requestUid)) {
-                PackageInfo pi = Android17Compat.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS, userId);
-                if (pi == null || pi.requestedPermissions == null || !ArraysKt.contains(pi.requestedPermissions, PERMISSION)) {
-                    continue;
-                }
-
-                int deviceId = 0;//Context.DEVICE_ID_DEFAULT
-                // The answer is reported rather than assumed: a permission that was asked for
-                // and never changed has to say so, or the app that asked is told it worked.
-                if (allowed) {
-                    if (!Android17Compat.grantRuntimePermission(packageName, PERMISSION, userId)) {
-                        LOGGER.w("could not grant %s to %s", PERMISSION, packageName);
-                    }
-                } else {
-                    if (!Android17Compat.revokeRuntimePermission(packageName, PERMISSION, userId)) {
-                        LOGGER.w("could not revoke %s from %s", PERMISSION, packageName);
-                    }
-                }
-            }
-        }
     }
 
-    private int  getFlagsForUidInternal(int uid, int mask, boolean allowRuntimePermission) {
+    private int getFlagsForUidInternal(int uid, int mask) {
         ShizukuConfig.PackageEntry entry = configManager.find(uid);
-        if (entry != null) {
-            return entry.flags & mask;
-        }
-
-        if (allowRuntimePermission && (mask & ConfigManager.MASK_PERMISSION) != 0) {
-            int userId = UserHandleCompat.getUserId(uid);
-            for (String packageName : PackageManagerApis.getPackagesForUidNoThrow(uid)) {
-                PackageInfo pi = Android17Compat.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS, userId);
-                if (pi == null || pi.requestedPermissions == null || !ArraysKt.contains(pi.requestedPermissions, PERMISSION)) {
-                    continue;
-                }
-
-                try {
-                    if (Android17Compat.checkPermission(PERMISSION, uid) == PackageManager.PERMISSION_GRANTED) {
-                        return ConfigManager.FLAG_ALLOWED;
-                    }
-                } catch (Throwable e) {
-                    LOGGER.w("getFlagsForUid");
-                }
-            }
-        }
-        return 0;
+        return entry == null ? 0 : entry.flags & mask;
     }
 
     @Override
@@ -621,7 +592,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             LOGGER.w("updateFlagsForUid is allowed to be called only from the manager");
             return 0;
         }
-        return getFlagsForUidInternal(uid, mask, true);
+        return getFlagsForUidInternal(uid, mask);
     }
 
     @Override
@@ -636,7 +607,6 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
 
         if ((mask & ConfigManager.MASK_PERMISSION) != 0) {
             boolean allowed = (value & ConfigManager.FLAG_ALLOWED) != 0;
-            boolean denied = (value & ConfigManager.FLAG_DENIED) != 0;
 
             List<ClientRecord> records = clientManager.findClients(uid);
             for (ClientRecord record : records) {
@@ -660,19 +630,6 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 // off the list until the next server start.
                 packages.add(packageName);
 
-                // Answered rather than assumed: a grant this could not make leaves the record
-                // saying allowed while the platform never heard about it, which is a permission
-                // that is there until the next restart and gone after it, with nothing said
-                // either way.
-                if (allowed) {
-                    if (!Android17Compat.grantRuntimePermission(packageName, PERMISSION, userId)) {
-                        LOGGER.w("could not grant %s to %s", PERMISSION, packageName);
-                    }
-                } else if (!Android17Compat.revokeRuntimePermission(packageName, PERMISSION, userId)) {
-                    LOGGER.w("could not revoke %s from %s", PERMISSION, packageName);
-                }
-
-                // TODO kill user service using
             }
         }
 
@@ -700,7 +657,12 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
 
                 int uid = pi.applicationInfo.uid;
                 if (allowedOnly) {
-                    if (hasShizukuAccess(uid)) {
+                    ShizukuConfig.PackageEntry entry = configManager.find(uid);
+                    boolean persisted = entry != null && entry.isAllowed()
+                            && entry.packages != null && entry.packages.contains(pi.packageName);
+                    boolean active = clientManager.findClients(uid).stream()
+                            .anyMatch(record -> record.allowed && record.packageName.equals(pi.packageName));
+                    if (persisted || active) {
                         list.add(pi);
                     }
                     continue;
@@ -733,7 +695,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     }
 
     private boolean hasShizukuAccess(int uid) {
-        return getFlagsForUidInternal(uid, ConfigManager.FLAG_ALLOWED, true) != 0
+        return getFlagsForUidInternal(uid, ConfigManager.FLAG_ALLOWED) != 0
                 || clientManager.findClients(uid).stream().anyMatch(record -> record.allowed);
     }
 
@@ -949,7 +911,8 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
     }
 
     static boolean sendBinderToUserApp(Binder binder, String packageName, int userId) {
-        if (!Objects.equals(MANAGER_APPLICATION_ID, packageName)) return false;
+        boolean manager = Objects.equals(MANAGER_APPLICATION_ID, packageName);
+        if (!manager && !isShizukuClient(packageName, userId)) return false;
         try {
             DeviceIdleControllerApis.addPowerSaveTempWhitelistApp(packageName, 30 * 1000, userId,
                     316/* PowerExemptionManager#REASON_SHELL */, "shell");
@@ -957,7 +920,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             LOGGER.e(tr, "Failed to add %d:%s to power save temp whitelist", userId, packageName);
         }
 
-        String name = packageName + ".embedded-shizuku";
+        String name = packageName + (manager ? ".embedded-shizuku" : ".shizuku");
         IContentProvider provider = null;
 
         /*

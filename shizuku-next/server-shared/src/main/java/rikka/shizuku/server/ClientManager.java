@@ -26,7 +26,7 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     }
 
     public List<ClientRecord> findClients(int uid) {
-        synchronized (this) {
+        synchronized (clientRecords) {
             List<ClientRecord> res = new ArrayList<>();
             for (ClientRecord clientRecord : clientRecords) {
                 if (clientRecord.uid == uid) {
@@ -38,9 +38,11 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     }
 
     public ClientRecord findClient(int uid, int pid) {
-        for (ClientRecord clientRecord : clientRecords) {
-            if (clientRecord.pid == pid && clientRecord.uid == uid) {
-                return clientRecord;
+        synchronized (clientRecords) {
+            for (ClientRecord clientRecord : clientRecords) {
+                if (clientRecord.pid == pid && clientRecord.uid == uid) {
+                    return clientRecord;
+                }
             }
         }
         return null;
@@ -65,10 +67,7 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     public ClientRecord addClient(int uid, int pid, IShizukuApplication client, String packageName, int apiVersion) {
         ClientRecord clientRecord = new ClientRecord(uid, pid, client, packageName, apiVersion);
 
-        ConfigPackageEntry entry = configManager.find(uid);
-        if (entry != null && entry.isAllowed()) {
-            clientRecord.allowed = true;
-        }
+        clientRecord.allowed = isInitiallyAllowed(uid, packageName);
 
         IBinder binder = client.asBinder();
         IBinder.DeathRecipient deathRecipient = () -> clientRecords.remove(clientRecord);
@@ -81,5 +80,10 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
 
         clientRecords.add(clientRecord);
         return clientRecord;
+    }
+
+    protected boolean isInitiallyAllowed(int uid, String packageName) {
+        ConfigPackageEntry entry = configManager.find(uid);
+        return entry != null && entry.isAllowed();
     }
 }
