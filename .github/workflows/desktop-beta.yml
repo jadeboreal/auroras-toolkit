@@ -1,0 +1,113 @@
+name: Desktop beta binaries
+
+on:
+  push:
+    branches: [desktop-beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-beta-binaries
+  cancel-in-progress: true
+
+env:
+  DESKTOP_TAG: desktop-v1.0-beta.1
+  PACKAGE: aurora-toolkit-desktop-v1.0-beta.1
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/desktop-beta'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, arch: x86_64, inno: x64compatible }
+          - { os: windows-2022, target: i686-pc-windows-msvc, arch: x86, inno: x86compatible }
+          - { os: windows-2022, target: aarch64-pc-windows-msvc, arch: arm64, inno: arm64 }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, arch: x86_64 }
+          - { os: ubuntu-22.04, target: i686-unknown-linux-gnu, arch: x86, cross: true }
+          - { os: ubuntu-22.04, target: aarch64-unknown-linux-gnu, arch: arm64, cross: true }
+          - { os: ubuntu-22.04, target: armv7-unknown-linux-gnueabihf, arch: armv7, cross: true }
+          - { os: ubuntu-22.04, target: powerpc64le-unknown-linux-gnu, arch: powerpc64le, cross: true }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+      INNO_ARCH: ${{ matrix.inno }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - if: matrix.cross != true
+        run: rustup target add --toolchain stable ${{ matrix.target }}
+      - if: runner.os == 'Linux' && matrix.cross != true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libwayland-dev
+      - if: matrix.cross != true
+        run: cargo +stable build --locked --release --target ${{ matrix.target }}
+      - if: matrix.cross == true
+        run: |
+          cargo +stable install cross --version 0.2.5 --locked
+          cross +stable build --locked --release --target "$TARGET"
+      - if: matrix.arch == 'x86_64'
+        run: cargo +stable test --locked --target ${{ matrix.target }}
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $binary = (Resolve-Path "target/$env:TARGET/release/aurora-toolkit-desktop.exe").Path
+          Compress-Archive -LiteralPath $binary -DestinationPath "dist/$env:PACKAGE-windows-$env:ARCH-portable.zip"
+          .\packaging\wizard-art.ps1
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $iscc "/DBinary=$binary" "/DArchitecture=$env:INNO_ARCH" "/DPackageArch=$env:ARCH" packaging/windows.iss
+          exit $LASTEXITCODE
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: |
+          directory="$PACKAGE-linux-$ARCH"
+          mkdir -p "dist/$directory"
+          install -m 755 "target/$TARGET/release/aurora-toolkit-desktop" "dist/$directory/aurora-toolkit-desktop"
+          install -m 755 packaging/setup-linux.sh "dist/$directory/setup-linux.sh"
+          cp README.md "dist/$directory/"
+          tar -C dist -czf "dist/$directory.tar.gz" "$directory"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}-${{ matrix.arch }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/desktop-beta'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+      - name: Publish prerelease assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+          if gh release view "$DESKTOP_TAG" >/dev/null 2>&1; then
+            gh release upload "$DESKTOP_TAG" dist/* --clobber
+          else
+            gh release create "$DESKTOP_TAG" dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title 'Aurora Toolkit Desktop v1.0-beta.1' \
+              --notes 'Rust desktop beta with a device chooser, shared storage file browser, package lists, APK installation, screenshots, and a system appearance option. Windows setup offers installed and portable copies. Linux archives include the executable and a user installer. Check SHA256SUMS.txt for file hashes.'
+          fi
