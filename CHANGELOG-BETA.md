@@ -1,17 +1,15 @@
 # Beta changelog
 
-## v2.7-beta.8
+## v3-beta.6
 
+- Built-in Shizuku asks before granting an app access and shows allowed apps with controls to revoke access.
+- Confirmed downgrades use Android’s package installer with the downgrade flag through Shizuku or root.
 - Windows Metro and Android Holo use sharper, era-inspired controls and automatically use square corners.
 - Automatic uses a green palette outside the Halloween and Christmas seasons.
 - Custom accent fills use the selected color. Old accent colors restores the previous tinted style.
 
-## v2.7-beta.7
-
 - The updater can resolve GitHub through Cloudflare over HTTPS when the device's DNS lookup fails.
 - Refresh and Built-in Shizuku sit together at the end of the Home access row and wrap on narrow screens.
-
-## v2.7-beta.6
 
 - Appearance shows the detected screen corner radius in dp, with separate values when the corners differ.
 - Home groups the Shizuku access status and actions with consistent spacing. The row wraps on narrow screens.

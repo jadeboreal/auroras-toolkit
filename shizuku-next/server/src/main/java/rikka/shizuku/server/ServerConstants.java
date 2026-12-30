@@ -28,6 +28,14 @@ public class ServerConstants {
     public static final int BINDER_TRANSACTION_getApplications = 10001;
     public static final int BINDER_TRANSACTION_getClientProcesses = 10002;
     public static final int BINDER_TRANSACTION_stopClientProcess = 10003;
+    public static final int BINDER_TRANSACTION_permissionPrompt = 10004;
+    public static final int BINDER_TRANSACTION_getAllowedApplications = 10005;
+    public static final int BINDER_TRANSACTION_revokeApplication = 10006;
+    public static final String EXTRA_PERMISSION_TOKEN = "permission_token";
+    public static final int PROMPT_READ = -1;
+    public static final int PROMPT_DENY = 0;
+    public static final int PROMPT_ALLOW_ONCE = 1;
+    public static final int PROMPT_ALWAYS_ALLOW = 2;
 
     public static final String KEY_CLIENT_PROCESS_UID = "client_process_uid";
     public static final String KEY_CLIENT_PROCESS_PID = "client_process_pid";

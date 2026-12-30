@@ -44,6 +44,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
@@ -479,6 +480,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         }
     }
 
+    private static final long PROMPT_TIMEOUT_MS = 120_000;
+    private final Map<String, PermissionRequest> permissionRequests = new ConcurrentHashMap<>();
+
+    private record PermissionRequest(ClientRecord client, int code, ApplicationInfo app) {}
+
     @Override
     public void showPermissionConfirmation(int requestCode, @NonNull ClientRecord clientRecord, int callingUid, int callingPid, int userId) {
         ApplicationInfo ai = Android17Compat.getApplicationInfo(clientRecord.packageName, 0, userId);
@@ -488,9 +494,9 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
 
         PackageInfo pi = Android17Compat.getPackageInfo(MANAGER_APPLICATION_ID, 0, userId);
         UserInfo userInfo = UserManagerApis.getUserInfo(userId);
-        boolean isWorkProfileUser = BuildUtils.atLeast30() ?
+        boolean isWorkProfileUser = userInfo != null && (BuildUtils.atLeast30() ?
                 "android.os.usertype.profile.MANAGED".equals(userInfo.userType) :
-                (userInfo.flags & UserInfo.FLAG_MANAGED_PROFILE) != 0;
+                (userInfo.flags & UserInfo.FLAG_MANAGED_PROFILE) != 0);
         if (pi == null && !isWorkProfileUser) {
             LOGGER.w("Manager not found in non work profile user %d. Revoke permission", userId);
             clientRecord.dispatchRequestPermissionResult(requestCode, false);
@@ -499,12 +505,21 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
 
         // Both halves of this have to name the manager the way it is installed now: the package
         // and the action the manifest declares under it. A hidden copy is a rename of both.
+        String token = UUID.randomUUID().toString();
+        PermissionRequest request = new PermissionRequest(clientRecord, requestCode, ai);
+        permissionRequests.put(token, request);
+        mainHandler.postDelayed(() -> {
+            if (permissionRequests.remove(token, request)) {
+                request.client.dispatchRequestPermissionResult(request.code, false);
+            }
+        }, PROMPT_TIMEOUT_MS);
         Intent intent = new Intent(ServerConstants.requestPermissionAction(MANAGER_APPLICATION_ID))
                 .setPackage(MANAGER_APPLICATION_ID)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
                 .putExtra("uid", callingUid)
                 .putExtra("pid", callingPid)
                 .putExtra("requestCode", requestCode)
+                .putExtra(ServerConstants.EXTRA_PERMISSION_TOKEN, token)
                 .putExtra("applicationInfo", ai);
         ActivityManagerApis.startActivityNoThrow(intent, null, isWorkProfileUser ? 0 : userId);
     }
@@ -669,7 +684,7 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
         getUserServiceManager().removeUserServicesForPackage(packageName);
     }
 
-    private ParcelableListSlice<PackageInfo> getApplications(int userId) {
+    private ParcelableListSlice<PackageInfo> getApplications(int userId, boolean allowedOnly) {
         List<PackageInfo> list = new ArrayList<>();
         List<Integer> users = new ArrayList<>();
         if (userId == -1) {
@@ -684,6 +699,12 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
                 if (pi.applicationInfo == null) continue;
 
                 int uid = pi.applicationInfo.uid;
+                if (allowedOnly) {
+                    if (hasShizukuAccess(uid)) {
+                        list.add(pi);
+                    }
+                    continue;
+                }
                 int flags = 0;
                 ShizukuConfig.PackageEntry entry = configManager.find(uid);
                 if (entry != null && (entry.packages == null
@@ -709,6 +730,11 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
 
         }
         return new ParcelableListSlice<>(list);
+    }
+
+    private boolean hasShizukuAccess(int uid) {
+        return getFlagsForUidInternal(uid, ConfigManager.FLAG_ALLOWED, true) != 0
+                || clientManager.findClients(uid).stream().anyMatch(record -> record.allowed);
     }
 
     /**
@@ -754,10 +780,54 @@ public class ShizukuService extends Service<ShizukuUserServiceManager, ShizukuCl
             // The manager asks this to fill its app lists. Any other holder of the binder gets
             // an empty answer rather than every user's installed packages.
             ParcelableListSlice<PackageInfo> result = isManagerAppId(Binder.getCallingUid())
-                    ? getApplications(userId)
+                    ? getApplications(userId, false)
                     : new ParcelableListSlice<>(new ArrayList<>());
             reply.writeNoException();
             result.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+            return true;
+        }
+        if (code == ServerConstants.BINDER_TRANSACTION_getAllowedApplications) {
+            data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR);
+            ParcelableListSlice<PackageInfo> result = isManagerAppId(Binder.getCallingUid())
+                    ? getApplications(-1, true)
+                    : new ParcelableListSlice<>(new ArrayList<>());
+            reply.writeNoException();
+            result.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+            return true;
+        }
+        if (code == ServerConstants.BINDER_TRANSACTION_permissionPrompt) {
+            data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR);
+            String token = data.readString();
+            int decision = data.readInt();
+            PermissionRequest request = null;
+            if (token != null && isManagerAppId(Binder.getCallingUid())) {
+                if (decision == ServerConstants.PROMPT_READ) {
+                    request = permissionRequests.get(token);
+                } else if (decision >= ServerConstants.PROMPT_DENY && decision <= ServerConstants.PROMPT_ALWAYS_ALLOW) {
+                    request = permissionRequests.remove(token);
+                }
+                if (request != null && clientManager.findClient(request.client.uid, request.client.pid) != request.client) {
+                    request = null;
+                }
+                if (request != null && decision != ServerConstants.PROMPT_READ) {
+                    Bundle result = new Bundle();
+                    result.putBoolean(REQUEST_PERMISSION_REPLY_ALLOWED, decision != ServerConstants.PROMPT_DENY);
+                    result.putBoolean(REQUEST_PERMISSION_REPLY_IS_ONETIME, decision != ServerConstants.PROMPT_ALWAYS_ALLOW);
+                    dispatchPermissionConfirmationResult(request.client.uid, request.client.pid, request.code, result);
+                }
+            }
+            reply.writeNoException();
+            reply.writeTypedObject(request == null ? null : request.app, 0);
+            return true;
+        }
+        if (code == ServerConstants.BINDER_TRANSACTION_revokeApplication) {
+            data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR);
+            int uid = data.readInt();
+            boolean allowed = isManagerAppId(Binder.getCallingUid()) && uid % 100000 >= 10000
+                    && !isManagerAppId(uid) && hasShizukuAccess(uid);
+            if (allowed) updateFlagsForUid(uid, ConfigManager.MASK_PERMISSION, 0);
+            reply.writeNoException();
+            reply.writeInt(allowed ? 1 : 0);
             return true;
         }
         if (code == ServerConstants.BINDER_TRANSACTION_getClientProcesses) {

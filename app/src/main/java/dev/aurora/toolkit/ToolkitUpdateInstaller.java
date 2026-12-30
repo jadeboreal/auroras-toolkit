@@ -56,7 +56,7 @@ public final class ToolkitUpdateInstaller {
                 stage(context, input, body.contentLength(), requireOlder);
             }
         }
-        return openPending(context, false);
+        return openPending(context);
     }
 
     public static String openFile(Context context, Uri uri) throws IOException {
@@ -64,7 +64,7 @@ public final class ToolkitUpdateInstaller {
             if (input == null) throw new IOException("The file could not be opened");
             stage(context, input, -1, false);
         }
-        return openPending(context, false);
+        return openPending(context);
     }
 
     public static boolean hasPending(Context context, boolean allowOlder) {
@@ -81,7 +81,7 @@ public final class ToolkitUpdateInstaller {
         return false;
     }
 
-    public static String openPending(Context context, boolean allowOlder) throws IOException {
+    public static String openPending(Context context) throws IOException {
         File apk = pending(context);
         PackageInfo incoming = verifyPackage(context, apk);
         PackageInfo installed = installed(context);
@@ -89,7 +89,7 @@ public final class ToolkitUpdateInstaller {
             discard(context);
             return "This build is already installed (" + installed.versionName + ").";
         }
-        if (version(incoming) < version(installed) && !allowOlder) {
+        if (version(incoming) < version(installed)) {
             throw new DowngradeRequired(installed, incoming);
         }
         if (!context.getPackageManager().canRequestPackageInstalls()) {
@@ -108,6 +108,14 @@ public final class ToolkitUpdateInstaller {
 
     private static File pending(Context context) {
         return new File(new File(context.getCacheDir(), "installer"), "aurora-toolkit-update.apk");
+    }
+
+    static File verifiedDowngrade(Context context) throws IOException {
+        File apk = pending(context);
+        if (version(verifyPackage(context, apk)) >= version(installed(context))) {
+            throw new IOException("The selected release is not an older build");
+        }
+        return apk;
     }
 
     private static void stage(Context context, InputStream input, long expected, boolean requireOlder) throws IOException {

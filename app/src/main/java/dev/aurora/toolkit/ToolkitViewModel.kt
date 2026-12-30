@@ -919,9 +919,37 @@ class ToolkitViewModel(application: Application) : AndroidViewModel(application)
         runUpdateInstall(context, "Verifying update file…") { ToolkitUpdateInstaller.openFile(it, uri) }
 
     fun continueUpdate(context: Context, allowOlder: Boolean = false) =
-        runUpdateInstall(context, "Opening update…") { ToolkitUpdateInstaller.openPending(it, allowOlder && settings.value.allowUpdateDowngrade) }
+        runUpdateInstall(context, "Opening update…") {
+            if (allowOlder && settings.value.allowUpdateDowngrade) installDowngrade(it)
+            else ToolkitUpdateInstaller.openPending(it)
+        }
 
-    private fun runUpdateInstall(context: Context, status: String, action: (Context) -> String) {
+    private suspend fun installDowngrade(context: Context): String {
+        val apk = ToolkitUpdateInstaller.verifiedDowngrade(context)
+        val backend = checkNotNull(access.backend(settings.value.backend)) {
+            "Grant Shizuku or root access, then continue the downgrade."
+        }
+        val temp = backend.run("mktemp /data/local/tmp/aurora-update.XXXXXXXX")
+        val path = temp.output.trim()
+        check(temp.ok && Regex("/data/local/tmp/aurora-update\\.[A-Za-z0-9]{8}").matches(path)) {
+            "Could not stage the downgrade: ${temp.output}"
+        }
+        try {
+            apk.inputStream().use { backend.write(path, it) }
+            val result = backend.run("cmd package install -r -d ${dev.aurora.toolkit.core.quote(path)}")
+            check(result.ok && result.output.lineSequence().any { it.trim() == "Success" }) {
+                result.output.ifBlank { "Android blocked the downgrade." }
+            }
+            ToolkitUpdateInstaller.discard(context)
+            return "Downgrade installed."
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                backend.run("rm -f ${dev.aurora.toolkit.core.quote(path)}")
+            }
+        }
+    }
+
+    private fun runUpdateInstall(context: Context, status: String, action: suspend (Context) -> String) {
         if (updateChecking || updateDownloading) return
         updateDownloading = true
         downgradeRequest = null

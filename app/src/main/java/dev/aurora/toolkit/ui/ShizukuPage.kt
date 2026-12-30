@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +26,12 @@ import dev.aurora.toolkit.core.ADB_CONNECT_SERVICE
 import dev.aurora.toolkit.core.findLocalAdbPort
 import dev.aurora.toolkit.core.EmbeddedShizuku
 import dev.aurora.toolkit.core.EmbeddedStart
+import dev.aurora.toolkit.core.ShizukuPermissions
+import android.content.pm.PackageInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ShizukuPage() {
@@ -49,6 +55,10 @@ fun ShizukuPage() {
     val notification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     var mode by rememberSaveable { mutableStateOf(EmbeddedStart.WIRELESS) }
     var busy by remember { mutableStateOf(false) }
+    var allowedApps by remember { mutableStateOf<List<PackageInfo>>(emptyList()) }
+    var permissionError by remember { mutableStateOf<String?>(null) }
+    var refreshPermissions by remember { mutableStateOf(0) }
+    var revokeApp by remember { mutableStateOf<PackageInfo?>(null) }
     var watchdog by remember { mutableStateOf(EmbeddedShizuku.watchdogEnabled(context)) }
     var boot by remember { mutableStateOf(EmbeddedShizuku.bootEnabled(context)) }
     val wirelessSupported = EmbeddedShizuku.supportsWireless(context)
@@ -64,11 +74,67 @@ fun ShizukuPage() {
         }
     }
 
+    LaunchedEffect(binder, refreshPermissions) {
+        allowedApps = emptyList()
+        permissionError = null
+        if (binder != null) {
+            try {
+                allowedApps = withContext(Dispatchers.IO) {
+                    ShizukuPermissions.allowedApps().sortedBy { it.packageName }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                permissionError = error.message ?: "Could not load allowed apps."
+            }
+        }
+    }
+
+    revokeApp?.let { app ->
+        FrostedAlertDialog(
+            onDismissRequest = { revokeApp = null },
+            title = { Text("Revoke Shizuku access?") },
+            text = { Text("This removes access for ${app.packageName} and any apps sharing its Android UID.") },
+            confirmButton = {
+                SiteButton("Revoke", {
+                    revokeApp = null
+                    run {
+                        try {
+                            val uid = checkNotNull(app.applicationInfo).uid
+                            if (withContext(Dispatchers.IO) { ShizukuPermissions.revoke(uid) }) refreshPermissions++
+                            else permissionError = "This app no longer has access. Refresh the list."
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            permissionError = error.message ?: "Could not revoke Shizuku access."
+                        }
+                    }
+                }, danger = true)
+            },
+            dismissButton = { SiteButton("Cancel", { revokeApp = null }) }
+        )
+    }
+
     PageColumn("Shizuku", "Manage Toolkit’s built-in Shizuku Next service") {
         GlassCard(title = "Service") {
             StatusBadge(if (binder != null) "Running" else "Stopped", if (binder != null) Tone.GOOD else Tone.NEUTRAL)
             status?.let { Muted(it) }
             SiteButton("Stop service", { run { EmbeddedShizuku.stop(context) } }, enabled = (binder != null || EmbeddedShizuku.wasEnabled(context)) && !busy)
+        }
+        GlassCard(title = "Allowed apps") {
+            when {
+                binder == null -> Muted("Start built-in Shizuku to see apps with access.")
+                permissionError != null -> Muted(checkNotNull(permissionError))
+                allowedApps.isEmpty() -> Muted("No apps with Shizuku access.")
+            }
+            allowedApps.forEach { app ->
+                val info = app.applicationInfo
+                Text(info?.loadLabel(context.packageManager)?.toString() ?: app.packageName, preserveCase = true)
+                Muted(app.packageName)
+                if (info != null) InfoRow("Android user", (info.uid / 100000).toString())
+                SiteButton("Revoke access", { revokeApp = app }, enabled = !busy && binder != null)
+            }
+            SiteButton("Refresh allowed apps", { refreshPermissions++ }, enabled = binder != null && !busy)
         }
         GlassCard(title = "Start Shizuku") {
             ChoiceRow("Start method", EmbeddedStart.entries, mode, { it.label }, enabled = !busy) { mode = it }
