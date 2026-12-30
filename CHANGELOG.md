@@ -1,5 +1,14 @@
 # Changelog
 
+## v3
+
+- Built-in Shizuku prompts when an app requests access. Review and revoke grants from Allowed apps.
+- App Manager loads real app icons on connected Android devices, searches package names and descriptions, and lists removed apps for restoration. Toolkit asks Android to retain data when removing an app.
+- The updater supports confirmed downgrades through Shizuku or root where Android allows them. If the device DNS lookup for GitHub fails, update checks can use an HTTPS DNS fallback.
+- Windows Metro and Android Holo use square corners. Other themes can match the screen’s corner radius, which Appearance reports in dp.
+- Automatic uses green outside the Halloween and Christmas seasons. Custom accent fills use the chosen color, with Old accent colors available for the previous style.
+- Window blur and animation tiers use compatible device settings. On supported Xiaomi builds, animation tier controls launcher effects without changing animation speeds.
+
 ## v2.6
 
 - Added left or right sidebar navigation with icon and label styles and Single-Line, Classic, and Compact layouts. Automatically hide any navigation bar and reveal it with its edge menu button.
