@@ -762,6 +762,7 @@ pub fn dropdown<R>(
         Stroke::new(1.4_f32, style.text_color()),
     ));
     ui.scope(|ui| {
+        ui.spacing_mut().menu_margin = egui::Margin::ZERO;
         let visuals = ui.visuals_mut();
         visuals.window_fill = Color32::TRANSPARENT;
         visuals.window_stroke = Stroke::NONE;

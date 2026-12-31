@@ -511,6 +511,7 @@ impl Toolkit {
         }
         ui.add_space(6.);
         ui.spacing_mut().item_spacing.y = 2.;
+        ui.visuals_mut().clip_rect_margin = 0.;
         let scroll_style = &mut ui.style_mut().spacing.scroll;
         scroll_style.floating_width = 2.5;
         scroll_style.dormant_handle_opacity = 0.55;
@@ -865,6 +866,7 @@ impl Toolkit {
             self.updater_settings(ui);
             return;
         }
+        ui.visuals_mut().clip_rect_margin = 0.;
         let output = ScrollArea::vertical()
             .id_salt("settings-scroll")
             .show(ui, |ui| {
@@ -932,17 +934,21 @@ impl Toolkit {
         visual::card(ui, |ui| {
             ui.set_min_width((width - 34.).max(1.));
             ui.heading(RichText::new("Appearance").size(17.).strong());
-            ui.horizontal(|ui| {
-                ui.label("Theme");
-                visual::dropdown(ui, "theme", choice.label(), 156., None, false, |ui| {
-                    for item in Theme::ALL {
-                        ui.selectable_value(&mut choice, item, item.label());
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), 34.),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.label("Theme");
+                    visual::dropdown(ui, "theme", choice.label(), 156., None, false, |ui| {
+                        for item in Theme::ALL {
+                            ui.selectable_value(&mut choice, item, item.label());
+                        }
+                    });
+                    if choice == Theme::System {
+                        ui.label(&self.desktop_theme.name);
                     }
-                });
-                if choice == Theme::System {
-                    ui.label(&self.desktop_theme.name);
-                }
-            });
+                },
+            );
             changed |= settings_slider(
                 ui,
                 "Card opacity",
