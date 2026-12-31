@@ -154,7 +154,7 @@ struct Toolkit {
     install_dir: Option<PathBuf>,
     brand: egui::TextureHandle,
     wallpaper: egui::TextureHandle,
-    blurred_wallpaper: egui::TextureHandle,
+    blurred_wallpaper: [egui::TextureHandle; 5],
     classic_filter: String,
     desktop_theme: DesktopTheme,
     updater_tab: bool,
@@ -204,7 +204,7 @@ impl Toolkit {
             install_dir,
             brand: visual::brand_texture(ctx),
             wallpaper: visual::wallpaper_texture(ctx),
-            blurred_wallpaper: visual::blurred_wallpaper_texture(ctx),
+            blurred_wallpaper: visual::blurred_wallpaper_textures(ctx),
             classic_filter: String::new(),
             desktop_theme: DesktopTheme::default(),
             updater_tab: false,
@@ -413,7 +413,7 @@ impl Toolkit {
             .show(ctx, |ui| {
                 let bounds = ui.max_rect().shrink(4.);
                 let corners = egui::CornerRadius::same(20);
-                let frost = visual::frosted_shape(ctx, bounds, corners, 255);
+                let frost = visual::frosted_shape(ctx, bounds, corners);
                 let tint = if frost.is_some() {
                     egui::Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), 196)
                 } else {
@@ -431,12 +431,12 @@ impl Toolkit {
                 );
                 let content = bounds.shrink(10.);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
-                    self.sidebar_controls(ui, fill, content);
+                    self.sidebar_controls(ui, content);
                 });
             });
     }
 
-    fn sidebar_controls(&mut self, ui: &mut Ui, fill: egui::Color32, content: egui::Rect) {
+    fn sidebar_controls(&mut self, ui: &mut Ui, content: egui::Rect) {
         let ctx = ui.ctx().clone();
         let compact = content.width() < 145.;
         ui.add_space(4.);
@@ -553,7 +553,7 @@ impl Toolkit {
         let scroll_style = &mut ui.style_mut().spacing.scroll;
         scroll_style.floating_width = 2.5;
         scroll_style.dormant_handle_opacity = 0.55;
-        let navigation = ScrollArea::vertical()
+        ScrollArea::vertical()
             .id_salt("tool-navigation")
             .scroll_bar_visibility(if compact {
                 egui::scroll_area::ScrollBarVisibility::AlwaysHidden
@@ -566,24 +566,23 @@ impl Toolkit {
                 ui.add_space(3.);
                 for page in Page::ALL {
                     if !matches!(page, Page::Settings | Page::Legacy("update")) {
-                        self.sidebar_item(ui, page, compact, content.center().x);
+                        self.sidebar_item(ui, page, compact, content.center().x, true);
                     }
                 }
                 ui.add_space(3.);
             });
-        visual::scroll_fade(
-            ui,
-            navigation.inner_rect,
-            navigation.state.offset.y,
-            navigation.content_size.y,
-            Some(fill),
-        );
         ui.separator();
-        self.sidebar_item(ui, Page::Settings, compact, content.center().x);
-        self.sidebar_item(ui, Page::Legacy("update"), compact, content.center().x);
+        self.sidebar_item(ui, Page::Settings, compact, content.center().x, false);
+        self.sidebar_item(
+            ui,
+            Page::Legacy("update"),
+            compact,
+            content.center().x,
+            false,
+        );
     }
 
-    fn sidebar_item(&mut self, ui: &mut Ui, page: Page, compact: bool, center: f32) {
+    fn sidebar_item(&mut self, ui: &mut Ui, page: Page, compact: bool, center: f32, scrolls: bool) {
         if ui
             .add_enabled_ui(!self.busy, |ui| {
                 visual::nav_item(
@@ -592,6 +591,7 @@ impl Toolkit {
                     page.label(),
                     page == self.page,
                     compact.then_some(center),
+                    scrolls,
                 )
             })
             .inner
@@ -936,7 +936,6 @@ impl Toolkit {
             output.inner_rect,
             output.state.offset.y,
             output.content_size.y,
-            None,
         );
     }
 
@@ -1246,7 +1245,6 @@ impl eframe::App for Toolkit {
                     output.inner_rect,
                     output.state.offset.y,
                     output.content_size.y,
-                    None,
                 );
             } else {
                 let width = ui.available_width();

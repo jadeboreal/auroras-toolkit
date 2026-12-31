@@ -61,22 +61,22 @@ pub fn wallpaper_texture(ctx: &Context) -> egui::TextureHandle {
     )
 }
 
-pub fn blurred_wallpaper_texture(ctx: &Context) -> egui::TextureHandle {
+pub fn blurred_wallpaper_textures(ctx: &Context) -> [egui::TextureHandle; 5] {
     let bytes = include_bytes!("../assets/mobile-wallpaper.jpg");
     let source = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
         .expect("bundled Android wallpaper is valid");
-    let blurred = source
-        .resize(800, 800, image::imageops::FilterType::Triangle)
-        .blur(9.)
-        .into_rgba8();
-    ctx.load_texture(
-        "interface-blur",
-        egui::ColorImage::from_rgba_unmultiplied(
-            [blurred.width() as usize, blurred.height() as usize],
-            blurred.as_raw(),
-        ),
-        egui::TextureOptions::LINEAR,
-    )
+    let source = source.resize(800, 800, image::imageops::FilterType::Triangle);
+    [2., 5., 10., 17., 26.].map(|radius| {
+        let blurred = source.fast_blur(radius).into_rgba8();
+        ctx.load_texture(
+            format!("interface-blur-{radius}"),
+            egui::ColorImage::from_rgba_unmultiplied(
+                [blurred.width() as usize, blurred.height() as usize],
+                blurred.as_raw(),
+            ),
+            egui::TextureOptions::LINEAR,
+        )
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -84,7 +84,6 @@ pub struct Frost {
     pub bounds: Rect,
     pub texture: egui::TextureId,
     pub uv: Rect,
-    pub strength: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -95,12 +94,19 @@ struct Wallpaper {
     tint: Color32,
 }
 
-pub fn frost_context(ctx: &Context, bounds: Rect, texture: &egui::TextureHandle, strength: u8) {
-    let scene = (strength > 0 && bounds.is_positive()).then(|| Frost {
-        bounds,
-        texture: texture.id(),
-        uv: cover_uv(bounds, texture.size_vec2()),
-        strength,
+pub fn frost_context(
+    ctx: &Context,
+    bounds: Rect,
+    textures: &[egui::TextureHandle; 5],
+    strength: u8,
+) {
+    let scene = (strength > 0 && bounds.is_positive()).then(|| {
+        let texture = &textures[usize::from(strength.min(100).saturating_sub(1)) / 20];
+        Frost {
+            bounds,
+            texture: texture.id(),
+            uv: cover_uv(bounds, texture.size_vec2()),
+        }
     });
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("card-frost"), scene));
 }
@@ -153,7 +159,6 @@ pub fn frosted_shape(
     ctx: &Context,
     rect: Rect,
     corners: egui::CornerRadius,
-    opacity: u8,
 ) -> Option<egui::Shape> {
     let scene = scene(ctx)?;
     let rect = rect.intersect(scene.bounds);
@@ -162,27 +167,17 @@ pub fn frosted_shape(
     }
     let uv = Rect::from_min_max(sample(scene, rect.min), sample(scene, rect.max));
     Some(egui::Shape::Rect(
-        egui::epaint::RectShape::filled(rect, corners, Color32::from_white_alpha(opacity))
+        egui::epaint::RectShape::filled(rect, corners, Color32::WHITE)
             .with_texture(scene.texture, uv),
     ))
 }
 
-pub fn scroll_fade(
-    ui: &Ui,
-    rect: Rect,
-    offset: f32,
-    content_height: f32,
-    surface: Option<Color32>,
-) {
+pub fn scroll_fade(ui: &Ui, rect: Rect, offset: f32, content_height: f32) {
     let painter = ui.painter().with_clip_rect(rect);
-    let wallpaper = surface
-        .is_none()
-        .then(|| {
-            ui.ctx()
-                .data(|data| data.get_temp::<Wallpaper>(egui::Id::new("wallpaper")))
-        })
-        .flatten();
-    let tint = surface.unwrap_or(ui.visuals().panel_fill);
+    let wallpaper = ui
+        .ctx()
+        .data(|data| data.get_temp::<Wallpaper>(egui::Id::new("wallpaper")));
+    let tint = ui.visuals().panel_fill;
     for (visible, top) in [
         (offset, true),
         (content_height - rect.height() - offset, false),
@@ -274,25 +269,15 @@ fn cover_uv(bounds: Rect, size: Vec2) -> Rect {
 }
 
 pub fn card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
-    let scene = ui
-        .ctx()
-        .data(|data| data.get_temp::<Option<Frost>>(egui::Id::new("card-frost")))
-        .flatten();
-    let index = scene.map(|_| ui.painter().add(egui::Shape::Noop));
+    let index = scene(ui.ctx()).map(|_| ui.painter().add(egui::Shape::Noop));
     let result = surface(ui).show(ui, content);
-    if let Some((scene, index)) = scene.zip(index) {
-        let rect = result.response.rect.intersect(scene.bounds);
-        if rect.is_positive() {
-            let sample = |point: egui::Pos2| {
-                let fraction = (point - scene.bounds.min) / scene.bounds.size();
-                scene.uv.min + fraction * scene.uv.size()
-            };
-            let uv = Rect::from_min_max(sample(rect.min), sample(rect.max));
-            let color = Color32::from_white_alpha((f32::from(scene.strength) * 2.55).round() as u8);
-            let shape =
-                egui::epaint::RectShape::filled(rect, ui.visuals().window_corner_radius, color)
-                    .with_texture(scene.texture, uv);
-            ui.painter().set(index, egui::Shape::Rect(shape));
+    if let Some(index) = index {
+        if let Some(shape) = frosted_shape(
+            ui.ctx(),
+            result.response.rect,
+            ui.visuals().window_corner_radius,
+        ) {
+            ui.painter().set(index, shape);
         }
     }
     result
@@ -550,9 +535,16 @@ pub fn nav_item(
     label: &str,
     selected: bool,
     center: Option<f32>,
+    scrolls: bool,
 ) -> egui::Response {
     let (bounds, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+    if scrolls {
+        let clip = ui.clip_rect();
+        let y = bounds.center().y;
+        let distance = (y - clip.top()).min(clip.bottom() - y);
+        ui.multiply_opacity((distance / 22.).clamp(0., 1.));
+    }
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::SelectableLabel,
@@ -840,7 +832,7 @@ pub fn dropdown<R>(
                         ui.spacing_mut().interact_size.y = 23.;
                         menu(ui)
                     });
-                if let Some(shape) = frosted_shape(ui.ctx(), result.response.rect, 8.into(), 255) {
+                if let Some(shape) = frosted_shape(ui.ctx(), result.response.rect, 8.into()) {
                     ui.painter().set(placeholder, shape);
                 }
             },
@@ -866,15 +858,8 @@ pub fn tile(ui: &mut Ui, glyph: Icon, title: &str, description: &str) -> egui::R
         .to_srgba_unmultiplied();
     let fill = base.lerp_to_gamma(Color32::from_rgba_unmultiplied(r, g, b, base.a()), hover);
     let surface = bounds.shrink(press_progress(ui, &response));
-    if let Some(frost) = scene(ui.ctx()) {
-        if let Some(shape) = frosted_shape(
-            ui.ctx(),
-            surface,
-            13.into(),
-            (f32::from(frost.strength) * 2.55).round() as u8,
-        ) {
-            ui.painter().add(shape);
-        }
+    if let Some(shape) = frosted_shape(ui.ctx(), surface, 13.into()) {
+        ui.painter().add(shape);
     }
     ui.painter().rect(
         surface,
