@@ -857,12 +857,27 @@ pub fn tile(ui: &mut Ui, glyph: Icon, title: &str, description: &str) -> egui::R
     let accent = ui.visuals().hyperlink_color;
     let interaction = ui.style().interact(&response);
     let hover = interaction_progress(ui, &response);
-    let fill = ui
+    let base = ui.visuals().window_fill;
+    let [r, g, b, _] = ui
         .visuals()
-        .window_fill
-        .lerp_to_gamma(ui.visuals().widgets.hovered.weak_bg_fill, hover);
+        .widgets
+        .hovered
+        .weak_bg_fill
+        .to_srgba_unmultiplied();
+    let fill = base.lerp_to_gamma(Color32::from_rgba_unmultiplied(r, g, b, base.a()), hover);
+    let surface = bounds.shrink(press_progress(ui, &response));
+    if let Some(frost) = scene(ui.ctx()) {
+        if let Some(shape) = frosted_shape(
+            ui.ctx(),
+            surface,
+            13.into(),
+            (f32::from(frost.strength) * 2.55).round() as u8,
+        ) {
+            ui.painter().add(shape);
+        }
+    }
     ui.painter().rect(
-        bounds.shrink(press_progress(ui, &response)),
+        surface,
         13,
         fill,
         interaction.bg_stroke,

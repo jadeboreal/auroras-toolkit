@@ -5,6 +5,7 @@ use std::{
 };
 
 pub const PORTABLE_MARKER: &str = "toolkit-portable";
+const DEFAULT_WALLPAPER_DIM: u8 = 15;
 
 #[derive(Clone, Copy)]
 pub struct Preferences {
@@ -25,7 +26,7 @@ impl Default for Preferences {
         Self {
             theme: Theme::default(),
             large_text: false,
-            wallpaper_dim: 35,
+            wallpaper_dim: DEFAULT_WALLPAPER_DIM,
             roundness: 12,
             card_opacity: 78,
             interface_blur: 60,
@@ -66,7 +67,10 @@ impl Preferences {
                     }
                     Some(("large_text", value)) => app.large_text = value == "true",
                     Some(("wallpaper_dim", value)) => {
-                        app.wallpaper_dim = value.parse::<u8>().unwrap_or(35).min(100)
+                        app.wallpaper_dim = value
+                            .parse::<u8>()
+                            .unwrap_or(DEFAULT_WALLPAPER_DIM)
+                            .min(100)
                     }
                     Some(("roundness", value)) => {
                         app.roundness = value.parse::<u8>().unwrap_or(12).min(32)

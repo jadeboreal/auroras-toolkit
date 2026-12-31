@@ -555,6 +555,11 @@ impl Toolkit {
         scroll_style.dormant_handle_opacity = 0.55;
         let navigation = ScrollArea::vertical()
             .id_salt("tool-navigation")
+            .scroll_bar_visibility(if compact {
+                egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+            } else {
+                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+            })
             .max_height((ui.available_height() - 96.).max(1.))
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -676,10 +681,18 @@ impl Toolkit {
             visual::card(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("ADB is unavailable.");
-                    if visual::button(ui, Icon::Settings, "Configure Platform Tools").clicked() {
-                        self.navigate(&ui.ctx().clone(), Page::Settings);
-                    }
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(0., 36.),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.label("ADB is unavailable.");
+                            if visual::button(ui, Icon::Settings, "Configure Platform Tools")
+                                .clicked()
+                            {
+                                self.navigate(&ui.ctx().clone(), Page::Settings);
+                            }
+                        },
+                    );
                 });
             });
         }
@@ -1018,7 +1031,6 @@ impl Toolkit {
         visual::card(ui, |ui| {
             ui.set_min_width((width - 34.).max(1.));
             ui.heading(RichText::new("Wallpaper").size(17.).strong());
-            ui.label("Aurora Toolkit mobile wallpaper");
             changed |= settings_slider(
                 ui,
                 "Dimming",
