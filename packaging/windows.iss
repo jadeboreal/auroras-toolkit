@@ -1,6 +1,3 @@
-#ifndef Binary
-  #define Binary "..\target\release\aurora-toolkit-desktop.exe"
-#endif
 #ifndef Architecture
   #define Architecture "x64compatible"
 #endif
@@ -31,24 +28,13 @@ OutputBaseFilename=aurora-toolkit-desktop-v1.0-beta.1-windows-{#PackageArch}-set
 UninstallDisplayIcon={app}\AuroraToolkitDesktop.exe
 SetupIconFile=..\assets\icon.ico
 Compression=lzma2
-SolidCompression=yes
 
 [Files]
-Source: "{#Binary}"; DestDir: "{app}"; DestName: "AuroraToolkitDesktop.exe"; Flags: ignoreversion
-Source: "toolkit-portable"; DestDir: "{app}"; Flags: ignoreversion; Check: IsPortable
-#ifdef ClassicBinary
-Source: "{#ClassicBinary}"; DestDir: "{app}"; DestName: "AuroraToolkitClassic.exe"; Flags: ignoreversion
-#endif
-#ifdef AdbDir
-Source: "{#AdbDir}\adb.exe"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
-Source: "{#AdbDir}\fastboot.exe"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
-Source: "{#AdbDir}\AdbWinApi.dll"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
-Source: "{#AdbDir}\AdbWinUsbApi.dll"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
-Source: "{#AdbDir}\NOTICE.txt"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
-#endif
-#ifdef ScrcpyDir
-Source: "{#ScrcpyDir}\*"; DestDir: "{app}\scrcpy"; Flags: ignoreversion recursesubdirs createallsubdirs
-#endif
+Source: "{src}\app\AuroraToolkitDesktop.exe"; DestDir: "{app}"; Flags: external ignoreversion
+Source: "{src}\app\toolkit-portable"; DestDir: "{app}"; Flags: external ignoreversion; Check: IsPortable
+Source: "{src}\app\AuroraToolkitClassic.exe"; DestDir: "{app}"; Flags: external ignoreversion skipifsourcedoesntexist
+Source: "{src}\app\platform-tools\*"; DestDir: "{app}\platform-tools"; Flags: external ignoreversion skipifsourcedoesntexist recursesubdirs
+Source: "{src}\app\scrcpy\*"; DestDir: "{app}\scrcpy"; Flags: external ignoreversion skipifsourcedoesntexist recursesubdirs
 
 [Tasks]
 Name: "desktopicon"; Description: "Add a desktop shortcut"; Flags: unchecked; Check: not IsPortable

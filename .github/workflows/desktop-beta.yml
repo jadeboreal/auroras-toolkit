@@ -4,6 +4,11 @@ on:
   push:
     branches: [desktop-beta]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload the build ZIPs to the desktop beta release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,29 +50,76 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libwayland-dev
-      - if: matrix.cross != true
+      - if: runner.os == 'Linux' && matrix.cross != true
         run: cargo +stable build --locked --release --target ${{ matrix.target }}
       - if: matrix.cross == true
         run: |
           cargo +stable install cross --version 0.2.5 --locked
           cross +stable build --locked --release --target "$TARGET"
-      - if: matrix.arch == 'x86_64'
+      - if: runner.os == 'Linux' && matrix.arch == 'x86_64'
         run: cargo +stable test --locked --target ${{ matrix.target }}
+      - if: runner.os == 'Windows' && matrix.arch == 'x86_64'
+        run: cargo +stable test --locked --target ${{ matrix.target }} --features installer
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows' && matrix.arch == 'x86_64'
+        with:
+          python-version: '3.13'
       - name: Package Windows
         if: runner.os == 'Windows'
-        shell: powershell
+        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist -Force | Out-Null
-          $binary = (Resolve-Path "target/$env:TARGET/release/aurora-toolkit-desktop.exe").Path
-          Compress-Archive -LiteralPath $binary -DestinationPath "dist/$env:PACKAGE-windows-$env:ARCH-portable.zip"
-          .\packaging\wizard-art.ps1
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) {
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          & $iscc "/DBinary=$binary" "/DArchitecture=$env:INNO_ARCH" "/DPackageArch=$env:ARCH" packaging/windows.iss
+          $sdkBin = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $rc = Get-ChildItem -LiteralPath $sdkBin -Directory |
+            Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'x64/rc.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$rc) { throw "Windows Resource Compiler could not be found." }
+          $bundled = @{}
+          if ($env:ARCH -eq 'x86_64') {
+            python -m pip install PyInstaller==6.22.3 PySide6-Essentials==6.12.1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m PyInstaller --onefile --windowed --name AuroraToolkitClassic --distpath "$env:RUNNER_TEMP/classic" --add-data "legacy/resources:resources" --add-data "legacy/sources.html:." legacy/Toolkit.py
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $adb = Join-Path $env:ANDROID_HOME 'platform-tools'
+            $scrcpyZip = "$env:RUNNER_TEMP/scrcpy.zip"
+            Invoke-WebRequest 'https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-win64-v5.2.zip' -OutFile $scrcpyZip
+            if ((Get-FileHash -LiteralPath $scrcpyZip).Hash -ne 'F5F70ED1F7FA09577F1B6D79743623BFD52F325C5E4D3C37EEC6771D8234E0FA') {
+              throw 'The scrcpy archive did not match the expected SHA-256.'
+            }
+            Expand-Archive -LiteralPath $scrcpyZip -DestinationPath "$env:RUNNER_TEMP/scrcpy"
+            $bundled = @{
+              ClassicBinary = "$env:RUNNER_TEMP/classic/AuroraToolkitClassic.exe"
+              AdbDir = $adb
+              ScrcpyDir = "$env:RUNNER_TEMP/scrcpy/scrcpy-win64-v5.2"
+            }
+          }
+          .\packaging\build-aurora-installer.ps1 -Iscc $iscc -ResourceCompiler $rc -Target $env:TARGET -Architecture $env:INNO_ARCH -PackageArch $env:ARCH @bundled
           exit $LASTEXITCODE
+      - name: Verify Windows x64 setup ZIP
+        if: runner.os == 'Windows' && matrix.arch == 'x86_64'
+        shell: pwsh
+        run: |
+          $package = "$env:RUNNER_TEMP/setup-zip"
+          $destination = "$env:RUNNER_TEMP/setup-test"
+          Expand-Archive -LiteralPath "dist/$env:PACKAGE-windows-$env:ARCH-setup.zip" -DestinationPath $package
+          $log = "$env:RUNNER_TEMP/setup-test.log"
+          $result = Start-Process "$package/resources/setup-engine.exe" -ArgumentList @(
+            '/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MODE=PORTABLE',
+            "/DIR=`"$destination`"", "/LOG=`"$log`""
+          ) -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) {
+            Get-Content -LiteralPath $log -ErrorAction SilentlyContinue
+            throw "Portable setup failed with exit code $($result.ExitCode)."
+          }
+          foreach ($file in 'AuroraToolkitDesktop.exe','AuroraToolkitClassic.exe','toolkit-portable','platform-tools/adb.exe','platform-tools/fastboot.exe','scrcpy/scrcpy.exe') {
+            if ((Get-FileHash -LiteralPath "$package/resources/app/$file").Hash -ne (Get-FileHash -LiteralPath "$destination/$file").Hash) {
+              throw "The installed $file differs from the packaged file."
+            }
+          }
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |
@@ -76,18 +128,15 @@ jobs:
           install -m 755 "target/$TARGET/release/aurora-toolkit-desktop" "dist/$directory/aurora-toolkit-desktop"
           install -m 755 packaging/setup-linux.sh "dist/$directory/setup-linux.sh"
           cp README.md "dist/$directory/"
-          tar -C dist -czf "dist/$directory.tar.gz" "$directory"
+          (cd dist && zip -qr "$directory.zip" "$directory")
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ runner.os }}-${{ matrix.arch }}
-          path: |
-            dist/*.exe
-            dist/*.zip
-            dist/*.tar.gz
+          path: dist/*.zip
           if-no-files-found: error
 
   publish:
-    if: github.ref == 'refs/heads/desktop-beta'
+    if: github.ref == 'refs/heads/desktop-beta' && inputs.publish
     needs: build
     runs-on: ubuntu-22.04
     permissions:
@@ -109,5 +158,5 @@ jobs:
           else
             gh release create "$DESKTOP_TAG" dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
               --title 'Aurora Toolkit Desktop v1.0-beta.1' \
-              --notes 'Rust desktop beta with a device chooser, shared storage file browser, package lists, APK installation, screenshots, and a system appearance option. Windows setup offers installed and portable copies. Linux archives include the executable and a user installer. Check SHA256SUMS.txt for file hashes.'
+              --notes 'Extract the Windows setup ZIP and run AuroraToolkitInstaller.exe beside the resources folder. Linux ZIPs include the executable and a user installer. Check SHA256SUMS.txt for file hashes.'
           fi

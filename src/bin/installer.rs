@@ -15,10 +15,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-#[cfg(windows)]
-const ENGINE: &[u8] = include_bytes!(env!("AURORA_INSTALL_ENGINE"));
-#[cfg(not(windows))]
-const ENGINE: &[u8] = &[];
 const APP_FILE: &str = "AuroraToolkitDesktop.exe";
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -70,6 +66,7 @@ struct Installer {
     log_saved: Option<PathBuf>,
     preferences: Preferences,
     running: bool,
+    retry: bool,
     installed: Option<PathBuf>,
     error: Option<String>,
     tx: Sender<Event>,
@@ -93,6 +90,7 @@ impl Installer {
             log_saved: None,
             preferences: Preferences::default(),
             running: false,
+            retry: false,
             installed: None,
             error: None,
             tx,
@@ -168,7 +166,9 @@ impl Installer {
         );
         ui.checkbox(&mut self.save_log, "Save an installation log in Documents");
         ui.add_space(8.);
-        let label = if self.portable {
+        let label = if self.retry {
+            "Retry setup"
+        } else if self.portable {
             "Create portable copy"
         } else {
             "Install Toolkit"
@@ -258,6 +258,7 @@ impl eframe::App for Installer {
                         Err(error) => {
                             self.error = Some(error);
                             self.stage = Stage::Preparation;
+                            self.retry = true;
                         }
                     }
                 }
@@ -411,10 +412,21 @@ fn install(
         .as_nanos();
     let scratch = env::temp_dir().join(format!("aurora-setup-{}-{stamp}", std::process::id()));
     fs::create_dir(&scratch)?;
-    let engine = scratch.join("setup-engine.exe");
     let log = scratch.join("setup.log");
     let result = (|| {
-        fs::write(&engine, ENGINE)?;
+        let installer = env::current_exe()?;
+        let (engine, payload) = package_files(&installer)?;
+        let source = payload.canonicalize()?;
+        if dest
+            .ancestors()
+            .find_map(|path| path.canonicalize().ok())
+            .is_some_and(|path| path.starts_with(&source))
+        {
+            return Err(io::Error::other(
+                "Choose a destination outside the setup payload folder.",
+            ));
+        }
+        check_for_running_tools(dest, &payload)?;
         let mut child = command(&engine)
             .args([
                 "/SP-",
@@ -466,7 +478,32 @@ fn install(
             }
             thread::sleep(Duration::from_millis(65));
         };
+        let output = fs::read_to_string(&log).unwrap_or_default();
+        if !output.is_empty() {
+            event(Event::Log(output.clone()));
+        }
         if !status.success() {
+            if output.contains("Some applications could not be shut down.")
+                || output.contains("Setup was unable to automatically close all applications")
+            {
+                let names: Vec<_> = output
+                    .lines()
+                    .filter_map(|line| {
+                        line.split_once(
+                            "RestartManager found an application using one of our files: ",
+                        )
+                    })
+                    .map(|(_, name)| name.trim())
+                    .collect();
+                let names = if names.is_empty() {
+                    "any running Toolkit apps".into()
+                } else {
+                    names.join(", ")
+                };
+                return Err(io::Error::other(format!(
+                    "Close {names}, then select Retry setup."
+                )));
+            }
             return Err(io::Error::other(format!(
                 "Windows setup exited with {status}. Details: {}",
                 log.display()
@@ -480,6 +517,11 @@ fn install(
         progress(Stage::Cleanup);
         Ok(())
     })();
+    if let Err(error) = &result {
+        if !log.exists() {
+            event(Event::Log(error.to_string()));
+        }
+    }
     if save_log {
         let saved = (|| -> io::Result<PathBuf> {
             let documents = documents_folder()?;
@@ -506,12 +548,54 @@ fn install(
             }
         }
     }
-    let _ = fs::remove_file(engine);
     if result.is_ok() {
         let _ = fs::remove_file(log);
-        let _ = fs::remove_dir(scratch);
     }
+    let _ = fs::remove_dir(scratch);
     result
+}
+
+fn package_files(installer: &Path) -> io::Result<(PathBuf, PathBuf)> {
+    let resources = installer.with_file_name("resources");
+    let engine = resources.join("setup-engine.exe");
+    let payload = resources.join("app");
+    if !engine.is_file() || !payload.join(APP_FILE).is_file() {
+        return Err(io::Error::new(io::ErrorKind::NotFound,
+            "Setup files are missing. Extract the entire ZIP and keep the resources folder beside AuroraToolkitInstaller.exe."));
+    }
+    Ok((engine, payload))
+}
+
+fn check_for_running_tools(dest: &Path, payload: &Path) -> io::Result<()> {
+    for (relative, name) in [
+        (APP_FILE, "Aurora Toolkit"),
+        ("AuroraToolkitClassic.exe", "Classic Tools"),
+        ("scrcpy/scrcpy.exe", "scrcpy"),
+        ("platform-tools/fastboot.exe", "Fastboot"),
+        ("platform-tools/adb.exe", "the bundled ADB server"),
+        ("scrcpy/adb.exe", "the bundled ADB server"),
+    ] {
+        if !payload.join(relative).is_file() {
+            continue;
+        }
+        if let Err(error) = fs::OpenOptions::new().write(true).open(dest.join(relative)) {
+            // Win32 sharing violation, lock violation, or a mapped executable.
+            if matches!(error.raw_os_error(), Some(32 | 33 | 1224)) {
+                let action = if name == "the bundled ADB server" {
+                    format!(
+                        "Stop the bundled ADB server with \"{}\" kill-server",
+                        dest.join(relative).display()
+                    )
+                } else {
+                    format!("Close {name}")
+                };
+                return Err(io::Error::other(format!(
+                    "{action}, then select Retry setup."
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -582,4 +666,46 @@ fn main() -> eframe::Result {
         options,
         Box::new(|setup| Ok(Box::new(Installer::new(&setup.egui_ctx)))),
     )
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    #[test]
+    fn classic_file_lock_blocks_setup_until_released() -> io::Result<()> {
+        let root = env::temp_dir().join(format!("aurora-lock-test-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let result = (|| {
+            let dest = root.join("installed");
+            let payload = root.join("resources/app");
+            fs::create_dir_all(&payload)?;
+            fs::create_dir(&dest)?;
+            let classic = "AuroraToolkitClassic.exe";
+            fs::write(payload.join(classic), b"update")?;
+            let installed = dest.join(classic);
+            fs::write(&installed, b"existing")?;
+            let lock = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&installed)?;
+            let error = check_for_running_tools(&dest, &payload).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "Close Classic Tools, then select Retry setup."
+            );
+            drop(lock);
+            check_for_running_tools(&dest, &payload)?;
+            assert_eq!(fs::read(installed)?, b"existing");
+            Ok(())
+        })();
+        fs::remove_file(root.join("installed/AuroraToolkitClassic.exe"))?;
+        fs::remove_file(root.join("resources/app/AuroraToolkitClassic.exe"))?;
+        fs::remove_dir(root.join("installed"))?;
+        fs::remove_dir(root.join("resources/app"))?;
+        fs::remove_dir(root.join("resources"))?;
+        fs::remove_dir(root)?;
+        result
+    }
 }

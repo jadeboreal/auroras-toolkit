@@ -6,7 +6,7 @@ Aurora Toolkit Desktop v1.0-beta.1 is a Rust app for managing Android devices on
 
 Get the archive or installer for your system from the [desktop beta release](https://github.com/jadeboreal/auroras-toolkit/releases/tag/desktop-v1.0-beta.1). Windows builds target x86, x86-64, and ARM64. Linux builds target x86, x86-64, ARM64, ARMv7, and little-endian PowerPC64.
 
-- Windows setup can install a Start menu shortcut for the current user or extract a portable copy. You can also extract the portable ZIP directly.
+- On Windows, extract the entire setup ZIP and run `AuroraToolkitInstaller.exe` beside the `resources` folder. Choose a per-user installation or a portable copy. You can also extract the portable ZIP directly.
 - On Linux, extract the archive and run `./aurora-toolkit-desktop` for portable use or `./setup-linux.sh` to choose how to install it.
 - Settings detects bundled tools beside the app and otherwise uses PATH. Set custom paths for ADB, Fastboot, or scrcpy in Tool locations. Linux also has an Odin4 selector.
 - Connect a device with USB debugging enabled and approve the device-side authorization prompt.
@@ -16,7 +16,9 @@ Get the archive or installer for your system from the [desktop beta release](htt
 
 Use stable Rust and run `cargo build --locked --release` or `cargo test --locked` from this folder. Linux needs OpenGL and either an X11 or Wayland desktop. On Ubuntu, install `libgl1-mesa-dev libxkbcommon-dev libwayland-dev` before building.
 
-To build the standalone Aurora Windows installer, run `packaging/build-aurora-installer.ps1 -Iscc <path-to-ISCC.exe> -Windres <path-to-target-windres.exe>` with a matching Windows GNU Rust toolchain. The script builds the app, embeds the Inno Setup installation engine in a second executable, and places the GUI installer and portable ZIP in `dist`. The app supports per-user or portable appearance settings.
+To build the Aurora Windows setup ZIP, run `packaging/build-aurora-installer.ps1 -Iscc <path-to-ISCC.exe> -Windres <path-to-target-windres.exe>` with a matching Windows GNU Rust toolchain. Use `-ResourceCompiler <path-to-rc.exe>` for MSVC. The setup ZIP contains the Aurora installer, the Inno Setup engine in `resources`, and the app files in `resources/app`. The script writes the setup and portable ZIPs to `dist`.
+
+Pushes to `desktop-beta` build downloadable ZIP artifacts in the Desktop beta binaries workflow. To update the GitHub prerelease, run that workflow manually with the publish option selected.
 
 For the bundled Windows build, pass `-AdbDir` with the Android SDK platform-tools directory, `-ScrcpyDir` with the official extracted scrcpy release, and `-ClassicBinary` with the packaged Classic Tools executable. Build that executable from `legacy/Toolkit.py` using PyInstaller with `--onefile --windowed --name AuroraToolkitClassic`, including `legacy/resources` as `resources` and `legacy/sources.html` at the bundle root. The Python environment needs PySide6-Essentials.
 
