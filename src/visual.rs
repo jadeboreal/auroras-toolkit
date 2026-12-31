@@ -87,8 +87,12 @@ pub struct Frost {
     pub strength: u8,
 }
 
-pub fn frost(ui: &Ui, bounds: Rect, texture: &egui::TextureHandle, strength: u8) {
-    frost_context(ui.ctx(), bounds, texture, strength);
+#[derive(Clone, Copy)]
+struct Wallpaper {
+    texture: egui::TextureId,
+    bounds: Rect,
+    uv: Rect,
+    tint: Color32,
 }
 
 pub fn frost_context(ctx: &Context, bounds: Rect, texture: &egui::TextureHandle, strength: u8) {
@@ -117,11 +121,23 @@ pub fn wallpaper_on(
     }
     let uv = cover_uv(bounds, texture.size_vec2());
     painter.image(texture.id(), bounds, uv, Color32::WHITE);
-    painter.rect_filled(
-        bounds,
-        0,
-        Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), (dim * 255.) as u8),
-    );
+    let tint = Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), (dim * 255.) as u8);
+    painter.rect_filled(bounds, 0, tint);
+    painter.ctx().data_mut(|data| {
+        data.insert_temp(
+            egui::Id::new("wallpaper"),
+            Wallpaper {
+                texture: texture.id(),
+                bounds,
+                uv,
+                tint,
+            },
+        )
+    });
+}
+
+pub fn clear_wallpaper(ctx: &Context) {
+    ctx.data_mut(|data| data.remove::<Wallpaper>(egui::Id::new("wallpaper")));
 }
 
 fn scene(ctx: &Context) -> Option<Frost> {
@@ -151,9 +167,22 @@ pub fn frosted_shape(
     ))
 }
 
-pub fn scroll_fade(ui: &Ui, rect: Rect, offset: f32, content_height: f32) {
+pub fn scroll_fade(
+    ui: &Ui,
+    rect: Rect,
+    offset: f32,
+    content_height: f32,
+    surface: Option<Color32>,
+) {
     let painter = ui.painter().with_clip_rect(rect);
-    let scene = scene(ui.ctx());
+    let wallpaper = surface
+        .is_none()
+        .then(|| {
+            ui.ctx()
+                .data(|data| data.get_temp::<Wallpaper>(egui::Id::new("wallpaper")))
+        })
+        .flatten();
+    let tint = surface.unwrap_or(ui.visuals().panel_fill);
     for (visible, top) in [
         (offset, true),
         (content_height - rect.height() - offset, false),
@@ -161,36 +190,76 @@ pub fn scroll_fade(ui: &Ui, rect: Rect, offset: f32, content_height: f32) {
         if visible <= 1. {
             continue;
         }
-        let height = 21_f32.min(rect.height() / 3.);
+        let height = 16_f32.min(rect.height() / 3.);
         let edge = if top { rect.top() } else { rect.bottom() };
         let inside = if top { edge + height } else { edge - height };
-        let mut mesh = scene
-            .map(|s| egui::Mesh::with_texture(s.texture))
-            .unwrap_or_default();
-        for (x, y, alpha) in [
-            (rect.left(), edge, 255),
-            (rect.right(), edge, 255),
-            (rect.right(), inside, 0),
-            (rect.left(), inside, 0),
-        ] {
-            let pos = egui::pos2(x, y);
-            if let Some(s) = scene {
+        let band = |texture,
+                    uv: &dyn Fn(egui::Pos2) -> egui::Pos2,
+                    outer,
+                    inner,
+                    opacity,
+                    color: Color32| {
+            let mut mesh = egui::Mesh::with_texture(texture);
+            for (x, y, alpha) in [
+                (rect.left(), outer, opacity),
+                (rect.right(), outer, opacity),
+                (rect.right(), inner, 0.),
+                (rect.left(), inner, 0.),
+            ] {
+                let pos = egui::pos2(x, y);
                 mesh.vertices.push(egui::epaint::Vertex {
                     pos,
-                    uv: sample(s, pos),
-                    color: Color32::from_white_alpha(alpha),
+                    uv: uv(pos),
+                    color: color.gamma_multiply(alpha),
                 });
-            } else {
-                let tint = ui.visuals().panel_fill;
-                mesh.colored_vertex(
-                    pos,
-                    Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), alpha),
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            painter.add(egui::Shape::mesh(mesh));
+        };
+        let white_uv = |_| egui::epaint::WHITE_UV;
+        if let Some(wallpaper) = wallpaper {
+            if let Some(frost) = scene(ui.ctx()) {
+                band(
+                    frost.texture,
+                    &|pos| sample(frost, pos),
+                    edge,
+                    inside,
+                    0.6,
+                    Color32::WHITE,
                 );
             }
+            let sharp_end = egui::lerp(edge..=inside, 0.8);
+            band(
+                wallpaper.texture,
+                &|pos| {
+                    wallpaper.uv.min
+                        + ((pos - wallpaper.bounds.min) / wallpaper.bounds.size())
+                            * wallpaper.uv.size()
+                },
+                edge,
+                sharp_end,
+                1.,
+                Color32::WHITE,
+            );
+            band(
+                egui::TextureId::default(),
+                &white_uv,
+                edge,
+                sharp_end,
+                1.,
+                wallpaper.tint,
+            );
+        } else {
+            band(
+                egui::TextureId::default(),
+                &white_uv,
+                edge,
+                inside,
+                1.,
+                tint,
+            );
         }
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(0, 2, 3);
-        painter.add(egui::Shape::mesh(mesh));
     }
 }
 
@@ -625,6 +694,8 @@ pub fn dropdown<R>(
     id: impl std::hash::Hash,
     text: &str,
     width: f32,
+    leading_icon: Option<Icon>,
+    compact: bool,
     menu: impl FnOnce(&mut Ui) -> R,
 ) {
     let id = ui.make_persistent_id(id);
@@ -643,14 +714,44 @@ pub fn dropdown<R>(
         style.bg_stroke,
         egui::StrokeKind::Inside,
     );
-    let label_rect = rect.shrink2(Vec2::new(22., 2.));
-    ui.painter().with_clip_rect(label_rect).text(
-        label_rect.center(),
-        egui::Align2::CENTER_CENTER,
-        text,
-        egui::TextStyle::Button.resolve(ui.style()),
-        style.text_color(),
-    );
+    if let Some(glyph) = leading_icon {
+        paint_icon(
+            ui,
+            Rect::from_center_size(rect.left_center() + Vec2::new(14., 0.), Vec2::splat(16.)),
+            glyph,
+            style.text_color(),
+        );
+    }
+    if !compact {
+        let label_rect = Rect::from_min_max(
+            rect.min + Vec2::new(if leading_icon.is_some() { 28. } else { 24. }, 2.),
+            rect.max - Vec2::new(24., 2.),
+        );
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            text.into(),
+            egui::TextStyle::Button.resolve(ui.style()),
+            style.text_color(),
+        );
+        job.wrap.max_width = label_rect.width().max(1.);
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let galley = ui.painter().layout_job(job);
+        let anchor = if leading_icon.is_some() {
+            egui::Align2::LEFT_CENTER
+        } else {
+            egui::Align2::CENTER_CENTER
+        };
+        let point = if leading_icon.is_some() {
+            label_rect.left_center()
+        } else {
+            label_rect.center()
+        };
+        ui.painter().with_clip_rect(label_rect).galley(
+            anchor.anchor_size(point, galley.size()).min,
+            galley,
+            style.text_color(),
+        );
+    }
     let caret = rect.right_center() - Vec2::new(13., 0.);
     ui.painter().add(egui::Shape::line(
         vec![
@@ -661,7 +762,10 @@ pub fn dropdown<R>(
         Stroke::new(1.4_f32, style.text_color()),
     ));
     ui.scope(|ui| {
-        ui.visuals_mut().window_fill = Color32::TRANSPARENT;
+        let visuals = ui.visuals_mut();
+        visuals.window_fill = Color32::TRANSPARENT;
+        visuals.window_stroke = Stroke::NONE;
+        visuals.popup_shadow = egui::epaint::Shadow::NONE;
         egui::popup::popup_below_widget(
             ui,
             id,
@@ -673,13 +777,25 @@ pub fn dropdown<R>(
                 let result = egui::Frame::new()
                     .inner_margin(5)
                     .corner_radius(8)
+                    .stroke(Stroke::new(
+                        1_f32,
+                        ui.visuals().widgets.noninteractive.bg_stroke.color,
+                    ))
                     .fill(Color32::from_rgba_unmultiplied(
                         tint.r(),
                         tint.g(),
                         tint.b(),
-                        if scene(ui.ctx()).is_some() { 218 } else { 255 },
+                        if scene(ui.ctx()).is_some() { 240 } else { 255 },
                     ))
-                    .show(ui, menu);
+                    .show(ui, |ui| {
+                        ui.set_min_width(if compact {
+                            148.
+                        } else {
+                            (width - 22.).max(90.)
+                        });
+                        ui.spacing_mut().interact_size.y = 23.;
+                        menu(ui)
+                    });
                 if let Some(shape) = frosted_shape(ui.ctx(), result.response.rect, 8.into(), 255) {
                     ui.painter().set(placeholder, shape);
                 }

@@ -1,15 +1,16 @@
 # Aurora Toolkit Desktop
 
-Aurora Toolkit Desktop v1.0-beta.1 is a Rust app for managing Android devices on Windows and Linux. The sidebar contains the device picker and navigation. Use it to inspect the connected device, browse and transfer files in shared storage, find installed packages, install APKs, and save screenshots.
+Aurora Toolkit Desktop v1.0-beta.2 is a Rust app for managing Android devices on Windows and Linux. The sidebar contains the device picker and navigation. Use it to inspect the connected device, browse and transfer files in shared storage, find installed packages, install APKs, and save screenshots.
 
 ## Download and run
 
-Get the archive or installer for your system from the [desktop beta release](https://github.com/jadeboreal/auroras-toolkit/releases/tag/desktop-v1.0-beta.1). Windows builds target x86, x86-64, and ARM64. Linux builds target x86, x86-64, ARM64, ARMv7, and little-endian PowerPC64.
+Get the archive or installer for your system from the [desktop beta release](https://github.com/jadeboreal/auroras-toolkit/releases/tag/desktop-v1.0-beta.2). Windows builds target x86, x86-64, and ARM64. Linux builds target x86, x86-64, ARM64, ARMv7, and little-endian PowerPC64.
 
 - On Windows, extract the entire setup ZIP and run `AuroraToolkitInstaller.exe` beside the `resources` folder. Choose a per-user installation or a portable copy. You can also extract the portable ZIP directly.
 - On Linux, extract the archive and run `./aurora-toolkit-desktop` for portable use or `./setup-linux.sh` to choose how to install it.
 - Settings detects bundled tools beside the app and otherwise uses PATH. Set custom paths for ADB, Fastboot, or scrcpy in Tool locations. Linux also has an Odin4 selector.
 - Connect a device with USB debugging enabled and approve the device-side authorization prompt.
+- Open **Settings → Updater** to check GitHub for a newer desktop build and download the matching ZIP. Linux uses the system `curl` command for the check.
 - Native / system appearance follows the desktop’s light or dark preference. It reads the Windows accent when available, and uses GNOME or KDE appearance information where those desktop settings are available. Aurora, Light, and Dark are also available.
 
 ## Build

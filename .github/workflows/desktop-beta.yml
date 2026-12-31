@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DESKTOP_TAG: desktop-v1.0-beta.1
-  PACKAGE: aurora-toolkit-desktop-v1.0-beta.1
+  DESKTOP_TAG: desktop-v1.0-beta.2
+  PACKAGE: aurora-toolkit-desktop-v1.0-beta.2
 
 jobs:
   build:
@@ -157,6 +157,6 @@ jobs:
             gh release upload "$DESKTOP_TAG" dist/* --clobber
           else
             gh release create "$DESKTOP_TAG" dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
-              --title 'Aurora Toolkit Desktop v1.0-beta.1' \
+              --title 'Aurora Toolkit Desktop v1.0-beta.2' \
               --notes 'Extract the Windows setup ZIP and run AuroraToolkitInstaller.exe beside the resources folder. Linux ZIPs include the executable and a user installer. Check SHA256SUMS.txt for file hashes.'
           fi

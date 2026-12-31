@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod native_tools;
+mod updates;
 
 use aurora_toolkit_desktop::{
     binaries::{self, Binaries},
@@ -9,6 +10,7 @@ use aurora_toolkit_desktop::{
     preferences::Preferences,
     theme::{self, DesktopTheme, Theme},
     visual::{self, Icon},
+    VERSION,
 };
 use eframe::egui::{self, Align, Context, Layout, RichText, ScrollArea, TextEdit, Ui};
 use std::{
@@ -19,7 +21,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const VERSION: &str = "v1.0-beta.1";
+#[derive(Default)]
+enum UpdateCheck {
+    #[default]
+    Idle,
+    Checking,
+    Finished(Result<Option<updates::Update>, String>),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -112,6 +120,7 @@ enum Event {
     Action(String, Result<ResultData, String>),
     Theme(DesktopTheme),
     Binary(usize, Result<Option<String>, String>),
+    Update(Result<Option<updates::Update>, String>),
 }
 
 struct Toolkit {
@@ -147,6 +156,8 @@ struct Toolkit {
     blurred_wallpaper: egui::TextureHandle,
     classic_filter: String,
     desktop_theme: DesktopTheme,
+    updater_tab: bool,
+    update_check: UpdateCheck,
 }
 
 impl Toolkit {
@@ -194,6 +205,8 @@ impl Toolkit {
             blurred_wallpaper: visual::blurred_wallpaper_texture(ctx),
             classic_filter: String::new(),
             desktop_theme: DesktopTheme::default(),
+            updater_tab: false,
+            update_check: UpdateCheck::Idle,
         };
         theme::apply(ctx, app.choice, &app.desktop_theme);
         preferences.apply(ctx);
@@ -307,6 +320,7 @@ impl Toolkit {
     fn events(&mut self, ctx: &Context) {
         while let Ok(event) = self.rx.try_recv() {
             match event {
+                Event::Update(result) => self.update_check = UpdateCheck::Finished(result),
                 Event::Binary(index, result) => match result {
                     Ok(Some(path)) => {
                         self.binaries.0[index] = path;
@@ -384,120 +398,145 @@ impl Toolkit {
         } else {
             visuals.panel_fill
         };
-        let corners = egui::CornerRadius::same(20);
-        let width = if self.sidebar_collapsed { 62. } else { 204. };
-        let screen = ctx.input(|input| input.screen_rect());
-        let left = if self.appearance.sidebar_right {
-            screen.right() - width
-        } else {
-            screen.left()
-        };
-        let bounds = egui::Rect::from_min_size(
-            egui::pos2(left, screen.top()),
-            egui::vec2(width, screen.height()),
-        )
-        .shrink(3.);
-        let frost = visual::frosted_shape(ctx, bounds, corners, 255);
-        if let Some(shape) = &frost {
-            ctx.layer_painter(egui::LayerId::background())
-                .add(shape.clone());
-        }
-        let tint = if frost.is_some() {
-            egui::Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), 187)
-        } else {
-            fill
-        };
-        let rail = egui::Frame::new()
-            .fill(tint)
-            .inner_margin(9)
-            .outer_margin(3)
-            .corner_radius(corners)
-            .stroke(egui::Stroke::new(
-                1.0_f32,
-                visuals.widgets.noninteractive.bg_stroke.color,
-            ));
-        panel.exact_width(width).frame(rail).show(ctx, |ui| {
-            ui.add_space(4.);
-            ui.horizontal(|ui| {
-                let (icon, title) = if self.sidebar_collapsed {
-                    (Icon::Expand, "Expand sidebar")
+        let width = if self.sidebar_collapsed { 72. } else { 224. };
+        panel
+            .exact_width(width)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                let bounds = ui.max_rect().shrink(4.);
+                let corners = egui::CornerRadius::same(20);
+                let frost = visual::frosted_shape(ctx, bounds, corners, 255);
+                let tint = if frost.is_some() {
+                    egui::Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), 196)
                 } else {
-                    (Icon::Collapse, "Minimize sidebar")
+                    fill
                 };
-                if visual::icon_button(ui, icon, title).clicked() {
-                    self.sidebar_collapsed = !self.sidebar_collapsed;
+                if let Some(shape) = frost {
+                    ui.painter().add(shape);
                 }
-                if !self.sidebar_collapsed {
-                    ui.image((self.brand.id(), egui::vec2(28.0, 28.0)));
-                    ui.label(RichText::new("Toolkit").strong().size(21.))
-                        .on_hover_text(VERSION);
-                }
-            });
-            ui.add_space(8.0);
-            let mut selected = self.selected.clone();
-            let label = selected
-                .as_ref()
-                .and_then(|serial| self.devices.iter().find(|d| &d.serial == serial))
-                .map(|d| d.model.clone())
-                .unwrap_or_else(|| "No phone".into());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.;
-                let picker_width = if self.sidebar_collapsed {
-                    ui.available_width().max(35.)
-                } else {
-                    (ui.available_width() - 41.).max(75.)
-                };
-                ui.add_enabled_ui(!self.busy, |ui| {
-                    visual::dropdown(
-                        ui,
-                        "device-menu",
-                        if self.sidebar_collapsed { "" } else { &label },
-                        picker_width,
-                        |ui| {
-                            if self.devices.is_empty() {
-                                ui.label("No devices found");
-                            }
-                            for device in &self.devices {
-                                ui.selectable_value(
-                                    &mut selected,
-                                    Some(device.serial.clone()),
-                                    format!("{} · {}", device.model, device.state),
-                                );
-                            }
-                        },
-                    );
+                ui.painter().rect(
+                    bounds,
+                    corners,
+                    tint,
+                    visuals.widgets.noninteractive.bg_stroke,
+                    egui::StrokeKind::Inside,
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(bounds.shrink(9.)), |ui| {
+                    self.sidebar_controls(ui, fill);
                 });
-                if !self.sidebar_collapsed
-                    && ui
-                        .add_enabled_ui(!self.scanning, |ui| {
-                            visual::icon_button(ui, Icon::Refresh, "Refresh connected devices")
-                        })
-                        .inner
-                        .clicked()
-                {
-                    self.scan(ctx);
-                }
             });
-            if selected != self.selected {
-                self.select(ctx, selected);
+    }
+
+    fn sidebar_controls(&mut self, ui: &mut Ui, fill: egui::Color32) {
+        let ctx = ui.ctx().clone();
+        let compact = self.sidebar_collapsed;
+        ui.add_space(4.);
+        ui.horizontal(|ui| {
+            let (icon, title) = if compact {
+                ui.add_space(((ui.available_width() - 34.) / 2.).max(0.));
+                (Icon::Expand, "Expand sidebar")
+            } else {
+                (Icon::Collapse, "Minimize sidebar")
+            };
+            if visual::icon_button(ui, icon, title).clicked() {
+                self.sidebar_collapsed = !self.sidebar_collapsed;
             }
-            ui.add_space(2.);
-            ui.spacing_mut().item_spacing.y = 2.;
-            ScrollArea::vertical()
-                .id_salt("tool-navigation")
-                .max_height((ui.available_height() - 93.).max(44.))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for page in Page::ALL {
-                        if !matches!(page, Page::Settings | Page::Legacy("update")) {
-                            self.sidebar_item(ui, page);
-                        }
-                    }
-                });
-            ui.separator();
-            self.sidebar_item(ui, Page::Settings);
-            self.sidebar_item(ui, Page::Legacy("update"));
+            if !compact {
+                ui.image((self.brand.id(), egui::vec2(28.0, 28.0)));
+                ui.label(RichText::new("Toolkit").strong().size(21.))
+                    .on_hover_text(VERSION);
+            }
         });
+        ui.add_space(8.0);
+        let mut selected = self.selected.clone();
+        let mut refresh = false;
+        let label = selected
+            .as_ref()
+            .and_then(|serial| self.devices.iter().find(|d| &d.serial == serial))
+            .map(|d| d.model.clone())
+            .unwrap_or_else(|| "No phone".into());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.;
+            let picker_width = if compact {
+                ui.available_width()
+            } else {
+                ui.available_width() - 40.
+            };
+            ui.add_enabled_ui(!self.busy, |ui| {
+                visual::dropdown(
+                    ui,
+                    "device-menu",
+                    &label,
+                    picker_width,
+                    Some(Icon::Phone),
+                    compact,
+                    |ui| {
+                        if compact {
+                            refresh = ui
+                                .add_enabled(!self.scanning, egui::Button::new("Refresh devices"))
+                                .clicked();
+                            ui.separator();
+                        }
+                        if self.devices.is_empty() {
+                            ui.label("No devices found");
+                        }
+                        for device in &self.devices {
+                            ui.selectable_value(
+                                &mut selected,
+                                Some(device.serial.clone()),
+                                format!("{} · {}", device.model, device.state),
+                            );
+                        }
+                    },
+                );
+            });
+            if !compact
+                && ui
+                    .add_enabled_ui(!self.scanning, |ui| {
+                        visual::icon_button(ui, Icon::Refresh, "Refresh connected devices")
+                    })
+                    .inner
+                    .clicked()
+            {
+                refresh = true;
+            }
+        });
+        if refresh {
+            self.scan(&ctx);
+        }
+        if selected != self.selected {
+            self.select(&ctx, selected);
+        }
+        ui.add_space(6.);
+        ui.spacing_mut().item_spacing.y = 2.;
+        let scroll_style = &mut ui.style_mut().spacing.scroll;
+        scroll_style.floating_width = 2.5;
+        scroll_style.dormant_handle_opacity = 0.55;
+        let navigation = ScrollArea::vertical()
+            .id_salt("tool-navigation")
+            .max_height((ui.available_height() - 96.).max(1.))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(3.);
+                for page in Page::ALL {
+                    if !matches!(page, Page::Settings | Page::Legacy("update")) {
+                        self.sidebar_item(ui, page);
+                    }
+                }
+                ui.add_space(3.);
+            });
+        visual::scroll_fade(
+            ui,
+            navigation.inner_rect,
+            navigation.state.offset.y,
+            navigation.content_size.y,
+            Some(fill),
+        );
+        ui.separator();
+        self.sidebar_item(ui, Page::Settings);
+        self.sidebar_item(ui, Page::Legacy("update"));
     }
 
     fn sidebar_item(&mut self, ui: &mut Ui, page: Page) {
@@ -817,15 +856,73 @@ impl Toolkit {
     }
 
     fn settings(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.updater_tab, false, "General");
+            ui.selectable_value(&mut self.updater_tab, true, "Updater");
+        });
+        ui.add_space(7.);
+        if self.updater_tab {
+            self.updater_settings(ui);
+            return;
+        }
         let output = ScrollArea::vertical()
             .id_salt("settings-scroll")
-            .show(ui, |ui| self.settings_cards(ui));
+            .show(ui, |ui| {
+                ui.add_space(6.);
+                self.settings_cards(ui);
+                ui.add_space(10.);
+            });
         visual::scroll_fade(
             ui,
             output.inner_rect,
             output.state.offset.y,
             output.content_size.y,
+            None,
         );
+    }
+
+    fn updater_settings(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
+        visual::card(ui, |ui| {
+            ui.set_min_width((width - 34.).max(1.));
+            ui.heading("Desktop updates");
+            ui.label(format!("Installed version {VERSION}"));
+            let checking = matches!(self.update_check, UpdateCheck::Checking);
+            if ui
+                .add_enabled_ui(!checking, |ui| {
+                    visual::button(ui, Icon::Refresh, "Check for updates")
+                })
+                .inner
+                .clicked()
+            {
+                let portable = self
+                    .install_dir
+                    .as_ref()
+                    .is_some_and(|path| path.join("toolkit-portable").is_file());
+                self.update_check = UpdateCheck::Checking;
+                self.work(ui.ctx(), move || Event::Update(updates::check(portable)));
+            }
+            match &self.update_check {
+                UpdateCheck::Idle => {}
+                UpdateCheck::Checking => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Checking GitHub for desktop updates…");
+                    });
+                }
+                UpdateCheck::Finished(Ok(None)) => {
+                    ui.label("Toolkit is up to date.");
+                }
+                UpdateCheck::Finished(Ok(Some(update))) => {
+                    ui.strong(format!("{} is available", update.version));
+                    ui.hyperlink_to("Download update ZIP", &update.download_url);
+                    ui.hyperlink_to("Release notes", &update.release_url);
+                }
+                UpdateCheck::Finished(Err(error)) => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+            }
+        });
     }
 
     fn settings_cards(&mut self, ui: &mut Ui) {
@@ -837,7 +934,7 @@ impl Toolkit {
             ui.heading(RichText::new("Appearance").size(17.).strong());
             ui.horizontal(|ui| {
                 ui.label("Theme");
-                visual::dropdown(ui, "theme", choice.label(), 120., |ui| {
+                visual::dropdown(ui, "theme", choice.label(), 156., None, false, |ui| {
                     for item in Theme::ALL {
                         ui.selectable_value(&mut choice, item, item.label());
                     }
@@ -985,6 +1082,7 @@ impl eframe::App for Toolkit {
         }
         ctx.request_repaint_after(Duration::from_secs(2));
         let backdrop = ctx.input(|input| input.screen_rect());
+        visual::clear_wallpaper(ctx);
         if let Some(palette) = self.choice.legacy_palette() {
             visual::wallpaper_on(
                 &ctx.layer_painter(egui::LayerId::background()),
@@ -1074,6 +1172,7 @@ impl eframe::App for Toolkit {
                     output.inner_rect,
                     output.state.offset.y,
                     output.content_size.y,
+                    None,
                 );
             } else {
                 let width = ui.available_width();

@@ -5,6 +5,7 @@ use aurora_toolkit_desktop::{
     preferences::Preferences,
     theme::{self, DesktopTheme, Theme},
     visual::{self, Icon},
+    VERSION,
 };
 use eframe::egui::{self, Context, RichText, Ui};
 use std::{
@@ -202,6 +203,8 @@ impl Installer {
                         "initial-theme",
                         self.preferences.theme.label(),
                         200.,
+                        None,
+                        false,
                         |ui| {
                             for choice in Theme::ALL {
                                 ui.selectable_value(
@@ -276,7 +279,8 @@ impl eframe::App for Installer {
                 ui.add_space(10.);
                 ui.horizontal(|ui| {
                     ui.image((self.brand.id(), egui::vec2(36., 36.)));
-                    ui.label(RichText::new("Aurora Setup").size(18.).strong());
+                    ui.label(RichText::new("Aurora Setup").size(18.).strong())
+                        .on_hover_text(VERSION);
                 });
                 ui.add_space(22.);
                 for (index, (step, title, icon)) in Stage::ALL.iter().enumerate() {
