@@ -129,6 +129,7 @@ struct Toolkit {
     adb: Adb,
     binaries: Binaries,
     sidebar_collapsed: bool,
+    page_opened: f64,
     native: native_tools::NativeTools,
     devices: Vec<Device>,
     selected: Option<String>,
@@ -177,6 +178,7 @@ impl Toolkit {
             rx,
             binaries,
             sidebar_collapsed: false,
+            page_opened: ctx.input(|input| input.time),
             native: native_tools::NativeTools::default(),
             adb,
             devices: Vec::new(),
@@ -398,7 +400,11 @@ impl Toolkit {
         } else {
             visuals.panel_fill
         };
-        let width = if self.sidebar_collapsed { 72. } else { 224. };
+        let width = ctx.animate_value_with_time(
+            egui::Id::new("navigation-width"),
+            if self.sidebar_collapsed { 72. } else { 224. },
+            ctx.style().animation_time * 1.65,
+        );
         panel
             .exact_width(width)
             .resizable(false)
@@ -423,19 +429,36 @@ impl Toolkit {
                     visuals.widgets.noninteractive.bg_stroke,
                     egui::StrokeKind::Inside,
                 );
-                ui.scope_builder(egui::UiBuilder::new().max_rect(bounds.shrink(9.)), |ui| {
-                    self.sidebar_controls(ui, fill);
+                let content = bounds.shrink(10.);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
+                    self.sidebar_controls(ui, fill, content);
                 });
             });
     }
 
-    fn sidebar_controls(&mut self, ui: &mut Ui, fill: egui::Color32) {
+    fn sidebar_controls(&mut self, ui: &mut Ui, fill: egui::Color32, content: egui::Rect) {
         let ctx = ui.ctx().clone();
-        let compact = self.sidebar_collapsed;
+        let compact = content.width() < 145.;
         ui.add_space(4.);
-        ui.horizontal(|ui| {
-            let (icon, title) = if compact {
-                ui.add_space(((ui.available_width() - 34.) / 2.).max(0.));
+        let (header, _) =
+            ui.allocate_exact_size(egui::vec2(content.width(), 34.), egui::Sense::hover());
+        let header = if compact {
+            egui::Rect::from_center_size(
+                egui::pos2(content.center().x, header.center().y),
+                egui::Vec2::splat(34.),
+            )
+        } else {
+            header
+        };
+        let mut header_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("navigation-header")
+                .max_rect(header)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        {
+            let ui = &mut header_ui;
+            let (icon, title) = if self.sidebar_collapsed {
                 (Icon::Expand, "Expand sidebar")
             } else {
                 (Icon::Collapse, "Minimize sidebar")
@@ -448,7 +471,7 @@ impl Toolkit {
                 ui.label(RichText::new("Toolkit").strong().size(21.))
                     .on_hover_text(VERSION);
             }
-        });
+        }
         ui.add_space(8.0);
         let mut selected = self.selected.clone();
         let mut refresh = false;
@@ -457,52 +480,67 @@ impl Toolkit {
             .and_then(|serial| self.devices.iter().find(|d| &d.serial == serial))
             .map(|d| d.model.clone())
             .unwrap_or_else(|| "No phone".into());
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.;
-            let picker_width = if compact {
-                ui.available_width()
-            } else {
-                ui.available_width() - 40.
-            };
-            ui.add_enabled_ui(!self.busy, |ui| {
-                visual::dropdown(
-                    ui,
-                    "device-menu",
-                    &label,
-                    picker_width,
-                    Some(Icon::Phone),
-                    compact,
-                    |ui| {
-                        if compact {
-                            refresh = ui
-                                .add_enabled(!self.scanning, egui::Button::new("Refresh devices"))
-                                .clicked();
-                            ui.separator();
-                        }
-                        if self.devices.is_empty() {
-                            ui.label("No devices found");
-                        }
-                        for device in &self.devices {
-                            ui.selectable_value(
-                                &mut selected,
-                                Some(device.serial.clone()),
-                                format!("{} · {}", device.model, device.state),
-                            );
-                        }
-                    },
-                );
-            });
-            if !compact
-                && ui
-                    .add_enabled_ui(!self.scanning, |ui| {
-                        visual::icon_button(ui, Icon::Refresh, "Refresh connected devices")
-                    })
-                    .inner
-                    .clicked()
-            {
-                refresh = true;
-            }
+        let (row, _) =
+            ui.allocate_exact_size(egui::vec2(content.width(), 34.), egui::Sense::hover());
+        let picker_width = if compact {
+            content.width().min(44.)
+        } else {
+            content.width() - 42.
+        };
+        let picker = if compact {
+            egui::Rect::from_center_size(
+                egui::pos2(content.center().x, row.center().y),
+                egui::vec2(picker_width, 34.),
+            )
+        } else {
+            egui::Rect::from_min_size(row.min, egui::vec2(picker_width, 34.))
+        };
+        let mut picker_ui = ui.new_child(egui::UiBuilder::new().id_salt("picker").max_rect(picker));
+        picker_ui.add_enabled_ui(!self.busy, |ui| {
+            visual::dropdown(
+                ui,
+                "device-menu",
+                &label,
+                picker_width,
+                Some(Icon::Phone),
+                compact,
+                |ui| {
+                    if compact {
+                        refresh = ui
+                            .add_enabled(!self.scanning, egui::Button::new("Refresh devices"))
+                            .clicked();
+                        ui.separator();
+                    }
+                    if self.devices.is_empty() {
+                        ui.label("No devices found");
+                    }
+                    for device in &self.devices {
+                        ui.selectable_value(
+                            &mut selected,
+                            Some(device.serial.clone()),
+                            format!("{} · {}", device.model, device.state),
+                        );
+                    }
+                },
+            );
         });
+        if !compact {
+            let refresh_rect = egui::Rect::from_min_size(
+                egui::pos2(content.right() - 34., row.top()),
+                egui::Vec2::splat(34.),
+            );
+            let mut refresh_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("refresh")
+                    .max_rect(refresh_rect),
+            );
+            refresh |= refresh_ui
+                .add_enabled_ui(!self.scanning, |ui| {
+                    visual::icon_button(ui, Icon::Refresh, "Refresh connected devices")
+                })
+                .inner
+                .clicked();
+        }
         if refresh {
             self.scan(&ctx);
         }
@@ -523,7 +561,7 @@ impl Toolkit {
                 ui.add_space(3.);
                 for page in Page::ALL {
                     if !matches!(page, Page::Settings | Page::Legacy("update")) {
-                        self.sidebar_item(ui, page);
+                        self.sidebar_item(ui, page, compact, content.center().x);
                     }
                 }
                 ui.add_space(3.);
@@ -536,11 +574,11 @@ impl Toolkit {
             Some(fill),
         );
         ui.separator();
-        self.sidebar_item(ui, Page::Settings);
-        self.sidebar_item(ui, Page::Legacy("update"));
+        self.sidebar_item(ui, Page::Settings, compact, content.center().x);
+        self.sidebar_item(ui, Page::Legacy("update"), compact, content.center().x);
     }
 
-    fn sidebar_item(&mut self, ui: &mut Ui, page: Page) {
+    fn sidebar_item(&mut self, ui: &mut Ui, page: Page, compact: bool, center: f32) {
         if ui
             .add_enabled_ui(!self.busy, |ui| {
                 visual::nav_item(
@@ -548,7 +586,7 @@ impl Toolkit {
                     page.icon(),
                     page.label(),
                     page == self.page,
-                    self.sidebar_collapsed,
+                    compact.then_some(center),
                 )
             })
             .inner
@@ -562,6 +600,7 @@ impl Toolkit {
     fn navigate(&mut self, ctx: &Context, page: Page) {
         if self.page != page {
             self.page = page;
+            self.page_opened = ctx.input(|input| input.time);
             self.status = None;
             self.load(ctx);
         }
@@ -857,10 +896,15 @@ impl Toolkit {
     }
 
     fn settings(&mut self, ui: &mut Ui) {
+        let previous = self.updater_tab;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.updater_tab, false, "General");
             ui.selectable_value(&mut self.updater_tab, true, "Updater");
         });
+        if self.updater_tab != previous {
+            self.page_opened = ui.input(|input| input.time);
+            ui.ctx().request_repaint();
+        }
         ui.add_space(7.);
         if self.updater_tab {
             self.updater_settings(ui);
@@ -1118,7 +1162,19 @@ impl eframe::App for Toolkit {
             })
             .inner_margin(egui::Margin::symmetric(30, 16));
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            ui.add_space(14.0);
+            let duration = f64::from(ui.style().animation_time) * 1.5;
+            let elapsed = ctx.input(|input| input.time) - self.page_opened;
+            let remaining = if duration > 0. {
+                (1. - elapsed / duration).clamp(0., 1.) as f32
+            } else {
+                0.
+            };
+            let motion = remaining * remaining;
+            if remaining > 0. {
+                ctx.request_repaint();
+                ui.multiply_opacity(1. - motion * 0.55);
+            }
+            ui.add_space(14. + 7. * motion);
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), 48.),
                 Layout::left_to_right(Align::Center),

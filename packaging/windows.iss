@@ -8,7 +8,7 @@
 [Setup]
 AppId={{F8BF2468-E561-4633-9A77-0125D84EFC71}
 AppName=Aurora Toolkit Desktop
-AppVersion=1.0-beta.2
+AppVersion=1.0-beta.3
 AppPublisher=Aurora Toolkit
 DefaultDirName={localappdata}\Programs\Aurora Toolkit Desktop
 DefaultGroupName=Aurora Toolkit Desktop
@@ -24,7 +24,7 @@ WizardSizePercent=110
 WizardImageFile=aurora-wizard.bmp
 WizardSmallImageFile=aurora-mark.bmp
 OutputDir=..\dist
-OutputBaseFilename=aurora-toolkit-desktop-v1.0-beta.2-windows-{#PackageArch}-setup
+OutputBaseFilename=aurora-toolkit-desktop-v1.0-beta.3-windows-{#PackageArch}-setup
 UninstallDisplayIcon={app}\AuroraToolkitDesktop.exe
 SetupIconFile=..\assets\icon.ico
 Compression=lzma2

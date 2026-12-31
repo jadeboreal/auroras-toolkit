@@ -549,7 +549,7 @@ pub fn nav_item(
     glyph: Icon,
     label: &str,
     selected: bool,
-    compact: bool,
+    center: Option<f32>,
 ) -> egui::Response {
     let (bounds, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
@@ -563,18 +563,31 @@ pub fn nav_item(
     });
     let style = ui.style().interact_selectable(&response, selected);
     let accent = ui.visuals().hyperlink_color;
-    if selected || response.hovered() || response.has_focus() {
+    let hover = interaction_progress(ui, &response);
+    let active = ui
+        .ctx()
+        .animate_bool(response.id.with("selected"), selected);
+    let fill = ui
+        .visuals()
+        .selection
+        .bg_fill
+        .gamma_multiply(active)
+        .lerp_to_gamma(style.weak_bg_fill, hover * (1. - active));
+    if active > 0. || hover > 0. {
         ui.painter().rect(
-            bounds,
+            bounds.shrink(press_progress(ui, &response)),
             9,
-            style.weak_bg_fill,
-            style.bg_stroke,
+            fill,
+            Stroke::NONE,
             egui::StrokeKind::Inside,
         );
     }
-    if selected {
+    if active > 0. {
         ui.painter().rect_filled(
-            Rect::from_center_size(bounds.left_center() + Vec2::new(2., 0.), Vec2::new(3., 20.)),
+            Rect::from_center_size(
+                bounds.left_center() + Vec2::new(2., 0.),
+                Vec2::new(3., 20. * active),
+            ),
             2,
             accent,
         );
@@ -582,21 +595,17 @@ pub fn nav_item(
     paint_icon(
         ui,
         Rect::from_center_size(
-            if compact {
-                bounds.center()
+            if let Some(center) = center {
+                egui::pos2(center, bounds.center().y)
             } else {
                 bounds.left_center() + Vec2::new(25., 0.)
             },
             Vec2::splat(18.),
         ),
         glyph,
-        if selected {
-            accent
-        } else {
-            ui.visuals().text_color()
-        },
+        ui.visuals().text_color().lerp_to_gamma(accent, active),
     );
-    if !compact {
+    if center.is_none() {
         ui.painter().text(
             bounds.left_center() + Vec2::new(47., 0.),
             egui::Align2::LEFT_CENTER,
@@ -612,6 +621,33 @@ pub fn button(ui: &mut Ui, glyph: Icon, label: &str) -> egui::Response {
     control(ui, Some(glyph), label, false)
 }
 
+fn interaction_progress(ui: &Ui, response: &egui::Response) -> f32 {
+    ui.ctx().animate_bool(
+        response.id.with("hover"),
+        response.enabled() && (response.hovered() || response.has_focus()),
+    )
+}
+
+fn press_progress(ui: &Ui, response: &egui::Response) -> f32 {
+    ui.ctx().animate_bool_with_time(
+        response.id.with("press"),
+        response.is_pointer_button_down_on(),
+        ui.style().animation_time * 0.55,
+    )
+}
+
+fn control_fill(ui: &Ui, response: &egui::Response) -> Color32 {
+    let widgets = &ui.visuals().widgets;
+    if response.enabled() {
+        widgets.inactive.weak_bg_fill.lerp_to_gamma(
+            widgets.hovered.weak_bg_fill,
+            interaction_progress(ui, response),
+        )
+    } else {
+        widgets.noninteractive.weak_bg_fill
+    }
+}
+
 pub fn icon_button(ui: &mut Ui, glyph: Icon, label: &str) -> egui::Response {
     let (bounds, response) = ui.allocate_exact_size(Vec2::splat(34.), Sense::click());
     response.widget_info(|| {
@@ -619,9 +655,9 @@ pub fn icon_button(ui: &mut Ui, glyph: Icon, label: &str) -> egui::Response {
     });
     let style = ui.style().interact(&response);
     ui.painter().rect(
-        bounds,
+        bounds.shrink(press_progress(ui, &response)),
         8,
-        style.weak_bg_fill,
+        control_fill(ui, &response),
         style.bg_stroke,
         egui::StrokeKind::Inside,
     );
@@ -661,16 +697,17 @@ fn control(ui: &mut Ui, glyph: Option<Icon>, label: &str, primary: bool) -> egui
         style.text_color()
     };
     let fill = if primary && ui.is_enabled() {
-        if response.hovered() {
-            accent.lerp_to_gamma(Color32::WHITE, 0.18)
-        } else {
-            accent
-        }
+        accent.lerp_to_gamma(Color32::WHITE, interaction_progress(ui, &response) * 0.18)
     } else {
-        style.weak_bg_fill
+        control_fill(ui, &response)
     };
-    ui.painter()
-        .rect(rect, 8, fill, style.bg_stroke, egui::StrokeKind::Inside);
+    ui.painter().rect(
+        rect.shrink(press_progress(ui, &response)),
+        8,
+        fill,
+        style.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
     let top_left = rect.center() - Vec2::new(content_width / 2., galley.size().y / 2.);
     if let Some(glyph) = glyph {
         let color = if ui.is_enabled() {
@@ -706,11 +743,15 @@ pub fn dropdown<R>(
     if response.clicked() {
         ui.memory_mut(|memory| memory.toggle_popup(id));
     }
+    let opening = ui.ctx().animate_bool(
+        id.with("opening"),
+        ui.memory(|memory| memory.is_popup_open(id)),
+    );
     let style = ui.style().interact(&response);
     ui.painter().rect(
-        rect,
+        rect.shrink(press_progress(ui, &response)),
         8,
-        style.weak_bg_fill,
+        control_fill(ui, &response),
         style.bg_stroke,
         egui::StrokeKind::Inside,
     );
@@ -753,11 +794,12 @@ pub fn dropdown<R>(
         );
     }
     let caret = rect.right_center() - Vec2::new(13., 0.);
+    let tip = 2. * (1. - 2. * opening);
     ui.painter().add(egui::Shape::line(
         vec![
-            caret + Vec2::new(-4., -2.),
-            caret + Vec2::new(0., 2.),
-            caret + Vec2::new(4., -2.),
+            caret + Vec2::new(-4., -tip),
+            caret + Vec2::new(0., tip),
+            caret + Vec2::new(4., -tip),
         ],
         Stroke::new(1.4_f32, style.text_color()),
     ));
@@ -773,6 +815,7 @@ pub fn dropdown<R>(
             &response,
             egui::popup::PopupCloseBehavior::CloseOnClick,
             |ui| {
+                ui.multiply_opacity(0.65 + 0.35 * opening);
                 let placeholder = ui.painter().add(egui::Shape::Noop);
                 let tint = ui.visuals().panel_fill;
                 let result = egui::Frame::new()
@@ -813,13 +856,13 @@ pub fn tile(ui: &mut Ui, glyph: Icon, title: &str, description: &str) -> egui::R
     });
     let accent = ui.visuals().hyperlink_color;
     let interaction = ui.style().interact(&response);
-    let fill = if response.hovered() || response.has_focus() {
-        interaction.weak_bg_fill
-    } else {
-        ui.visuals().window_fill
-    };
+    let hover = interaction_progress(ui, &response);
+    let fill = ui
+        .visuals()
+        .window_fill
+        .lerp_to_gamma(ui.visuals().widgets.hovered.weak_bg_fill, hover);
     ui.painter().rect(
-        bounds,
+        bounds.shrink(press_progress(ui, &response)),
         13,
         fill,
         interaction.bg_stroke,
@@ -829,7 +872,7 @@ pub fn tile(ui: &mut Ui, glyph: Icon, title: &str, description: &str) -> egui::R
     ui.painter().rect_filled(
         Rect::from_center_size(icon_center, Vec2::splat(36.)),
         9,
-        accent.gamma_multiply(0.15),
+        accent.gamma_multiply(0.15 + 0.14 * hover),
     );
     paint_icon(
         ui,

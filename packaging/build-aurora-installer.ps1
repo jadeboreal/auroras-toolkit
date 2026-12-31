@@ -20,7 +20,7 @@ if ($Target) {
     $cargoTarget = Join-Path $cargoTarget $Target
     $targetArgs = @('--target', $Target)
 }
-$name = "aurora-toolkit-desktop-v1.0-beta.2-windows-$PackageArch"
+$name = "aurora-toolkit-desktop-v1.0-beta.3-windows-$PackageArch"
 
 if ($Windres) {
     $env:AURORA_ICON_OBJECT = "$stage/toolkit-icon-$PackageArch.o"
