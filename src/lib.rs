@@ -9,7 +9,5 @@ pub const VERSION: &str = concat!(
     "v",
     env!("CARGO_PKG_VERSION_MAJOR"),
     ".",
-    env!("CARGO_PKG_VERSION_MINOR"),
-    "-",
-    env!("CARGO_PKG_VERSION_PRE")
+    env!("CARGO_PKG_VERSION_MINOR")
 );

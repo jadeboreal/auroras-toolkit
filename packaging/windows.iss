@@ -8,7 +8,7 @@
 [Setup]
 AppId={{F8BF2468-E561-4633-9A77-0125D84EFC71}
 AppName=Aurora Toolkit Desktop
-AppVersion=1.0-beta.3
+AppVersion=1.0
 AppPublisher=Aurora Toolkit
 DefaultDirName={localappdata}\Programs\Aurora Toolkit Desktop
 DefaultGroupName=Aurora Toolkit Desktop
@@ -24,27 +24,28 @@ WizardSizePercent=110
 WizardImageFile=aurora-wizard.bmp
 WizardSmallImageFile=aurora-mark.bmp
 OutputDir=..\dist
-OutputBaseFilename=aurora-toolkit-desktop-v1.0-beta.3-windows-{#PackageArch}-setup
-UninstallDisplayIcon={app}\AuroraToolkitDesktop.exe
+OutputBaseFilename=aurora-toolkit-desktop-v1.0-windows-{#PackageArch}-setup
+UninstallDisplayIcon={app}\{code:Launcher}
 SetupIconFile=..\assets\icon.ico
 Compression=lzma2
 
 [Files]
-Source: "{src}\app\AuroraToolkitDesktop.exe"; DestDir: "{app}"; Flags: external ignoreversion
+Source: "{src}\app\AuroraToolkitDesktop.exe"; DestDir: "{app}"; Flags: external ignoreversion; Check: DesktopSelected
+Source: "toolkit-portable"; DestDir: "{app}"; DestName: "toolkit-lite"; Flags: ignoreversion; Check: LiteSelected
 Source: "{src}\app\toolkit-portable"; DestDir: "{app}"; Flags: external ignoreversion; Check: IsPortable
-Source: "{src}\app\AuroraToolkitClassic.exe"; DestDir: "{app}"; Flags: external ignoreversion skipifsourcedoesntexist
-Source: "{src}\app\platform-tools\*"; DestDir: "{app}\platform-tools"; Flags: external ignoreversion skipifsourcedoesntexist recursesubdirs
-Source: "{src}\app\scrcpy\*"; DestDir: "{app}\scrcpy"; Flags: external ignoreversion skipifsourcedoesntexist recursesubdirs
+Source: "{src}\app\AuroraToolkitClassic.exe"; DestDir: "{app}"; Flags: external ignoreversion; Check: ClassicSelected
+Source: "{src}\app\platform-tools\*"; DestDir: "{app}\platform-tools"; Flags: external ignoreversion recursesubdirs; Check: PlatformSelected
+Source: "{src}\app\scrcpy\*"; DestDir: "{app}\scrcpy"; Flags: external ignoreversion recursesubdirs; Check: MirrorSelected
 
 [Tasks]
 Name: "desktopicon"; Description: "Add a desktop shortcut"; Flags: unchecked; Check: not IsPortable
 
 [Icons]
-Name: "{autoprograms}\Aurora Toolkit Desktop"; Filename: "{app}\AuroraToolkitDesktop.exe"; Check: not IsPortable
-Name: "{userdesktop}\Aurora Toolkit Desktop"; Filename: "{app}\AuroraToolkitDesktop.exe"; Tasks: desktopicon; Check: not IsPortable
+Name: "{autoprograms}\Aurora Toolkit Desktop"; Filename: "{app}\{code:Launcher}"; Check: not IsPortable
+Name: "{userdesktop}\Aurora Toolkit Desktop"; Filename: "{app}\{code:Launcher}"; Tasks: desktopicon; Check: not IsPortable
 
 [Run]
-Filename: "{app}\AuroraToolkitDesktop.exe"; Description: "Launch Aurora Toolkit Desktop"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{code:Launcher}"; Description: "Launch Aurora Toolkit Desktop"; Flags: nowait postinstall skipifsilent
 
 [Messages]
 WelcomeLabel1=Welcome to Aurora Toolkit Desktop
@@ -53,6 +54,41 @@ WelcomeLabel2=Manage your Android devices with Aurora Toolkit. Choose an install
 [Code]
 var
   Mode: TInputOptionWizardPage;
+
+function DesktopSelected: Boolean;
+begin
+  Result := ExpandConstant('{param:DESKTOP|1}') = '1';
+end;
+
+function ClassicSelected: Boolean;
+begin
+  Result := ExpandConstant('{param:CLASSIC|1}') = '1';
+  if ExpandConstant('{param:CLASSIC|auto}') = 'auto' then
+    Result := FileExists(ExpandConstant('{src}\app\AuroraToolkitClassic.exe'));
+end;
+
+function LiteSelected: Boolean;
+begin
+  Result := ExpandConstant('{param:LITE|0}') = '1';
+end;
+
+function PlatformSelected: Boolean;
+begin
+  Result := (ExpandConstant('{param:PLATFORM|1}') = '1') and
+    DirExists(ExpandConstant('{src}\app\platform-tools'));
+end;
+
+function MirrorSelected: Boolean;
+begin
+  Result := (ExpandConstant('{param:MIRROR|1}') = '1') and
+    DirExists(ExpandConstant('{src}\app\scrcpy'));
+end;
+
+function Launcher(Param: String): String;
+begin
+  if DesktopSelected then Result := 'AuroraToolkitDesktop.exe'
+  else Result := 'AuroraToolkitClassic.exe';
+end;
 
 function IsPortable: Boolean;
 begin

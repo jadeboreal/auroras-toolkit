@@ -154,7 +154,8 @@ struct Toolkit {
     install_dir: Option<PathBuf>,
     brand: egui::TextureHandle,
     wallpaper: egui::TextureHandle,
-    blurred_wallpaper: [egui::TextureHandle; 5],
+    blurred_wallpaper: Option<[egui::TextureHandle; 5]>,
+    has_classic: bool,
     classic_filter: String,
     desktop_theme: DesktopTheme,
     updater_tab: bool,
@@ -170,7 +171,15 @@ impl Toolkit {
         let install_dir = env::current_exe()
             .ok()
             .and_then(|path| path.parent().map(PathBuf::from));
-        let preferences = Preferences::load(install_dir.as_deref());
+        let mut preferences = Preferences::load(install_dir.as_deref());
+        let lite = install_dir
+            .as_ref()
+            .is_some_and(|dir| dir.join("toolkit-lite").is_file());
+        let has_classic = classic::executable(install_dir.as_deref()).is_some();
+        if lite {
+            preferences.animations = false;
+            preferences.interface_blur = 0;
+        }
         let binaries = Binaries::load(install_dir.as_deref());
         let adb = Adb(binaries.executable(0, install_dir.as_deref()));
         let app = Self {
@@ -204,7 +213,8 @@ impl Toolkit {
             install_dir,
             brand: visual::brand_texture(ctx),
             wallpaper: visual::wallpaper_texture(ctx),
-            blurred_wallpaper: visual::blurred_wallpaper_textures(ctx),
+            blurred_wallpaper: (!lite).then(|| visual::blurred_wallpaper_textures(ctx)),
+            has_classic,
             classic_filter: String::new(),
             desktop_theme: DesktopTheme::default(),
             updater_tab: false,
@@ -565,6 +575,9 @@ impl Toolkit {
             .show(ui, |ui| {
                 ui.add_space(3.);
                 for page in Page::ALL {
+                    if page == Page::Classic && !self.has_classic {
+                        continue;
+                    }
                     if !matches!(page, Page::Settings | Page::Legacy("update")) {
                         self.sidebar_item(ui, page, compact, content.center().x, true);
                     }
@@ -704,6 +717,9 @@ impl Toolkit {
         ] {
             ui.columns(2, |columns| {
                 for (column, page) in columns.iter_mut().zip(pair) {
+                    if page == Page::Classic && !self.has_classic {
+                        continue;
+                    }
                     let description = if self.appearance.show_descriptions {
                         page.description()
                     } else {
@@ -1012,20 +1028,24 @@ impl Toolkit {
                 20..=100,
                 "%",
             );
-            changed |= settings_slider(
-                ui,
-                "Interface blur",
-                &mut self.appearance.interface_blur,
-                0..=100,
-                "%",
-            );
+            if self.blurred_wallpaper.is_some() {
+                changed |= settings_slider(
+                    ui,
+                    "Interface blur",
+                    &mut self.appearance.interface_blur,
+                    0..=100,
+                    "%",
+                );
+            }
             changed |= settings_slider(ui, "Roundness", &mut self.appearance.roundness, 0..=32, "");
             changed |= ui
                 .checkbox(&mut self.large_text, "Larger interface text")
                 .changed();
-            changed |= ui
-                .checkbox(&mut self.appearance.animations, "Interface animations")
-                .changed();
+            if self.blurred_wallpaper.is_some() {
+                changed |= ui
+                    .checkbox(&mut self.appearance.animations, "Interface animations")
+                    .changed();
+            }
         });
         visual::card(ui, |ui| {
             ui.set_min_width((width - 34.).max(1.));
@@ -1083,7 +1103,8 @@ impl Toolkit {
             changed |= ui
                 .checkbox(&mut self.appearance.monospace, "Monospace Toolkit font")
                 .changed();
-            if visual::button(ui, Icon::Settings, "Classic Settings").clicked() {
+            if self.has_classic && visual::button(ui, Icon::Settings, "Classic Settings").clicked()
+            {
                 self.open_classic("settings");
             }
         });
@@ -1157,7 +1178,7 @@ impl eframe::App for Toolkit {
         visual::frost_context(
             ctx,
             backdrop,
-            &self.blurred_wallpaper,
+            self.blurred_wallpaper.as_ref(),
             if themed {
                 self.appearance.interface_blur
             } else {

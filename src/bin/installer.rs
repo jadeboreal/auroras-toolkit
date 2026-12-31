@@ -17,6 +17,56 @@ use std::{
 };
 
 const APP_FILE: &str = "AuroraToolkitDesktop.exe";
+const CLASSIC: &str = "AuroraToolkitClassic.exe";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Edition {
+    Full,
+    Lite,
+    Classic,
+    Customized,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Components {
+    classic: bool,
+    platform: bool,
+    mirror: bool,
+    lite: bool,
+    desktop: bool,
+}
+
+impl Components {
+    fn available() -> Self {
+        let Ok((_, app)) = env::current_exe().and_then(|path| package_files(&path)) else {
+            return Self::default();
+        };
+        Self {
+            desktop: true,
+            classic: app.join(CLASSIC).is_file(),
+            platform: app.join("platform-tools/adb.exe").is_file(),
+            mirror: app.join("scrcpy/scrcpy.exe").is_file(),
+            lite: false,
+        }
+    }
+
+    fn launcher(self) -> &'static str {
+        if self.desktop {
+            APP_FILE
+        } else {
+            CLASSIC
+        }
+    }
+}
+
+fn installed_version() -> Option<String> {
+    let output = command("reg.exe").args(["query",
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{F8BF2468-E561-4633-9A77-0125D84EFC71}_is1",
+        "/v", "DisplayVersion"]).output().ok()?;
+    let value = String::from_utf8_lossy(&output.stdout);
+    let version = value.split_once("REG_SZ")?.1.trim();
+    Some(format!("v{}", version.trim_start_matches('v')))
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Stage {
@@ -55,6 +105,10 @@ enum Event {
 }
 
 struct Installer {
+    edition: Edition,
+    available: Components,
+    custom: Components,
+    detected: Option<String>,
     brand: egui::TextureHandle,
     stage: Stage,
     portable: bool,
@@ -78,7 +132,12 @@ impl Installer {
     fn new(ctx: &Context) -> Self {
         theme::apply(ctx, Theme::Aurora, &DesktopTheme::default());
         let (tx, rx) = mpsc::channel();
+        let available = Components::available();
         Self {
+            edition: Edition::Full,
+            available,
+            custom: available,
+            detected: installed_version(),
             brand: visual::brand_texture(ctx),
             stage: Stage::Preparation,
             portable: false,
@@ -99,7 +158,28 @@ impl Installer {
         }
     }
 
+    fn components(&self) -> Components {
+        match self.edition {
+            Edition::Full => self.available,
+            Edition::Lite => Components {
+                lite: true,
+                classic: false,
+                ..self.available
+            },
+            Edition::Classic => Components {
+                classic: true,
+                ..Components::default()
+            },
+            Edition::Customized => self.custom,
+        }
+    }
+
     fn begin(&mut self, ctx: &Context) {
+        let components = self.components();
+        if !components.desktop && !components.classic {
+            self.error = Some("Select a Toolkit app or extract the complete setup ZIP.".into());
+            return;
+        }
         let dest = PathBuf::from(self.destination.trim());
         if !dest.is_absolute() || dest.parent().is_none() {
             self.error = Some("Choose an absolute path to a folder inside a drive.".into());
@@ -131,10 +211,18 @@ impl Installer {
                 let _ = tx.send(Event::Stage(stage));
                 ctx.request_repaint();
             };
-            let result = install(&dest, portable, shortcut, save_log, progress, |event| {
-                let _ = tx.send(event);
-                ctx.request_repaint();
-            })
+            let result = install(
+                &dest,
+                portable,
+                shortcut,
+                save_log,
+                components,
+                progress,
+                |event| {
+                    let _ = tx.send(event);
+                    ctx.request_repaint();
+                },
+            )
             .map(|()| dest)
             .map_err(|error| error.to_string());
             let _ = tx.send(Event::Completed(result));
@@ -155,15 +243,62 @@ impl Installer {
             self.destination = default_destination(self.portable);
         }
         ui.add_space(6.);
+        ui.strong("Edition");
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.edition, Edition::Full, "Full");
+            ui.selectable_value(&mut self.edition, Edition::Lite, "Lite");
+            ui.add_enabled_ui(self.available.classic, |ui| {
+                ui.selectable_value(&mut self.edition, Edition::Classic, "Classic");
+            })
+            .response
+            .on_disabled_hover_text("Classic requires the Windows x64 bundle.");
+            ui.selectable_value(&mut self.edition, Edition::Customized, "Customized");
+        });
+        match self.edition {
+            Edition::Full => {
+                ui.label("Desktop and all tools included in this package.");
+            }
+            Edition::Lite => {
+                ui.label("Desktop without Classic, interface blur or animations.");
+            }
+            Edition::Classic => {
+                ui.label("Only the original Toolkit app.");
+            }
+            Edition::Customized => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut self.custom.desktop, "Desktop");
+                    ui.add_enabled(
+                        self.available.classic,
+                        egui::Checkbox::new(&mut self.custom.classic, "Classic"),
+                    );
+                    ui.add_enabled(
+                        self.available.platform,
+                        egui::Checkbox::new(&mut self.custom.platform, "ADB and Fastboot"),
+                    );
+                    ui.add_enabled(
+                        self.available.mirror,
+                        egui::Checkbox::new(&mut self.custom.mirror, "scrcpy"),
+                    );
+                    ui.add_enabled(
+                        self.custom.desktop,
+                        egui::Checkbox::new(&mut self.custom.lite, "Disable visual effects"),
+                    );
+                });
+            }
+        }
+        ui.add_space(6.);
         ui.strong("Destination folder");
         ui.add(egui::TextEdit::singleline(&mut self.destination).desired_width(f32::INFINITY));
         ui.add_enabled(
             !self.portable,
             egui::Checkbox::new(&mut self.shortcut, "Add a desktop shortcut"),
         );
-        ui.checkbox(
-            &mut self.customize,
-            "Personalize Toolkit after installation",
+        ui.add_enabled(
+            self.components().desktop,
+            egui::Checkbox::new(
+                &mut self.customize,
+                "Personalize Toolkit after installation",
+            ),
         );
         ui.checkbox(&mut self.save_log, "Save an installation log in Documents");
         ui.add_space(8.);
@@ -191,7 +326,7 @@ impl Installer {
             .strong(),
         );
         ui.label(dest.display().to_string());
-        if self.customize {
+        if self.customize && self.components().desktop {
             ui.add_space(10.);
             ui.strong("Personalize Toolkit");
             ui.allocate_ui_with_layout(
@@ -226,11 +361,13 @@ impl Installer {
             let quit = visual::action(ui, "Quit installer", false).clicked();
             if open || quit {
                 let result = (|| -> io::Result<()> {
-                    if self.customize {
+                    if self.customize && self.components().desktop {
                         self.preferences.save(Some(&dest))?;
                     }
                     if open {
-                        command(dest.join(APP_FILE)).current_dir(&dest).spawn()?;
+                        command(dest.join(self.components().launcher()))
+                            .current_dir(&dest)
+                            .spawn()?;
                     }
                     Ok(())
                 })();
@@ -254,6 +391,7 @@ impl eframe::App for Installer {
                     self.running = false;
                     match result {
                         Ok(dest) => {
+                            self.detected = installed_version();
                             self.preferences = Preferences::load(Some(&dest));
                             self.installed = Some(dest);
                             self.stage = Stage::Finish;
@@ -308,6 +446,13 @@ impl eframe::App for Installer {
                         });
                     });
                 }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.add_space(10.);
+                    if let Some(version) = &self.detected {
+                        ui.small(format!("Installed Toolkit {version}"));
+                    }
+                    ui.small(format!("Installer {VERSION}"));
+                });
             });
         egui::TopBottomPanel::bottom("progress").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -404,6 +549,7 @@ fn install(
     portable: bool,
     shortcut: bool,
     save_log: bool,
+    components: Components,
     progress: impl Fn(Stage),
     event: impl Fn(Event),
 ) -> io::Result<()> {
@@ -431,7 +577,29 @@ fn install(
             ));
         }
         check_for_running_tools(dest, &payload)?;
+        let upgrading =
+            dest.join("toolkit-portable").is_file() || dest.join("unins000.exe").is_file();
+        for (selected, name) in [
+            (components.desktop, APP_FILE),
+            (components.classic, CLASSIC),
+            (components.platform, "platform-tools/adb.exe"),
+            (components.mirror, "scrcpy/scrcpy.exe"),
+        ] {
+            if selected && !payload.join(name).is_file() {
+                return Err(io::Error::other(format!(
+                    "Missing {name}. Extract the full setup ZIP again."
+                )));
+            }
+        }
         let mut child = command(&engine)
+            .arg(format!("/DESKTOP={}", components.desktop as u8))
+            .arg(format!("/CLASSIC={}", components.classic as u8))
+            .arg(format!("/PLATFORM={}", components.platform as u8))
+            .arg(format!("/MIRROR={}", components.mirror as u8))
+            .arg(format!(
+                "/LITE={}",
+                (components.desktop && components.lite) as u8
+            ))
             .args([
                 "/SP-",
                 "/VERYSILENT",
@@ -513,12 +681,42 @@ fn install(
                 log.display()
             )));
         }
-        if !dest.join(APP_FILE).is_file() {
+        if !dest.join(components.launcher()).is_file() {
             return Err(io::Error::other(
                 "Setup did not create the Toolkit executable.",
             ));
         }
         progress(Stage::Cleanup);
+        if upgrading {
+            for (keep, name) in [
+                (components.desktop, APP_FILE),
+                (components.classic, CLASSIC),
+                (components.desktop && components.lite, "toolkit-lite"),
+            ] {
+                if !keep && dest.join(name).is_file() {
+                    fs::remove_file(dest.join(name))?;
+                }
+            }
+            // Remove only bundled filenames, preserving extra files in tool directories.
+            for (keep, folder) in [
+                (components.platform, "platform-tools"),
+                (components.mirror, "scrcpy"),
+            ] {
+                let target = dest.join(folder);
+                if keep || !payload.join(folder).is_dir() || !target.is_dir() || target.is_symlink()
+                {
+                    continue;
+                }
+                for entry in fs::read_dir(payload.join(folder))? {
+                    let entry = entry?;
+                    let path = target.join(entry.file_name());
+                    if entry.file_type()?.is_file() && path.is_file() {
+                        fs::remove_file(path)?;
+                    }
+                }
+                let _ = fs::remove_dir(target);
+            }
+        }
         Ok(())
     })();
     if let Err(error) = &result {
@@ -660,7 +858,7 @@ fn argument(key: &str, path: &Path) -> std::ffi::OsString {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([840., 520.])
+            .with_inner_size([880., 680.])
             .with_min_inner_size([750., 505.])
             .with_icon(visual::brand()),
         ..Default::default()

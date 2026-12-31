@@ -91,7 +91,7 @@ from PySide6.QtWidgets import QButtonGroup, QGraphicsOpacityEffect, QTextEdit
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 APP = toolkit_setup.APP_NAME
-VERSION = "1.0-beta.3"
+VERSION = "1.0"
 HOME_DIR = Path.home() / ".auroratoolkit"
 SETTINGS_FILE = HOME_DIR / "settings.json"
 BIN_DIR = HOME_DIR / "bin"

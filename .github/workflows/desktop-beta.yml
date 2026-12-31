@@ -1,12 +1,12 @@
-name: Desktop beta binaries
+name: Desktop release binaries
 
 on:
   push:
-    branches: [desktop-beta]
+    branches: [desktop-release]
   workflow_dispatch:
     inputs:
       publish:
-        description: Upload the build ZIPs to the desktop beta release
+        description: Upload the build ZIPs to the desktop release
         type: boolean
         default: false
 
@@ -14,16 +14,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-beta-binaries
+  group: desktop-release-binaries
   cancel-in-progress: true
 
 env:
-  DESKTOP_TAG: desktop-v1.0-beta.3
-  PACKAGE: aurora-toolkit-desktop-v1.0-beta.3
+  DESKTOP_TAG: desktop-v1.0
+  PACKAGE: aurora-toolkit-desktop-v1.0
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/desktop-beta'
+    if: github.ref == 'refs/heads/desktop-release'
     strategy:
       fail-fast: false
       matrix:
@@ -136,7 +136,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref == 'refs/heads/desktop-beta' && inputs.publish
+    if: github.ref == 'refs/heads/desktop-release' && inputs.publish
     needs: build
     runs-on: ubuntu-22.04
     permissions:
@@ -147,7 +147,7 @@ jobs:
           pattern: desktop-*
           path: dist
           merge-multiple: true
-      - name: Publish prerelease assets
+      - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -156,7 +156,7 @@ jobs:
           if gh release view "$DESKTOP_TAG" >/dev/null 2>&1; then
             gh release upload "$DESKTOP_TAG" dist/* --clobber
           else
-            gh release create "$DESKTOP_TAG" dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
-              --title 'Aurora Toolkit Desktop v1.0-beta.3' \
+            gh release create "$DESKTOP_TAG" dist/* --target "$GITHUB_SHA" --latest=false \
+              --title 'Aurora Toolkit Desktop v1.0' \
               --notes 'Extract the Windows setup ZIP and run AuroraToolkitInstaller.exe beside the resources folder. Linux ZIPs include the executable and a user installer. Check SHA256SUMS.txt for file hashes.'
           fi

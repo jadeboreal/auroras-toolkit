@@ -97,17 +97,19 @@ struct Wallpaper {
 pub fn frost_context(
     ctx: &Context,
     bounds: Rect,
-    textures: &[egui::TextureHandle; 5],
+    textures: Option<&[egui::TextureHandle; 5]>,
     strength: u8,
 ) {
-    let scene = (strength > 0 && bounds.is_positive()).then(|| {
-        let texture = &textures[usize::from(strength.min(100).saturating_sub(1)) / 20];
-        Frost {
-            bounds,
-            texture: texture.id(),
-            uv: cover_uv(bounds, texture.size_vec2()),
-        }
-    });
+    let scene = textures
+        .filter(|_| strength > 0 && bounds.is_positive())
+        .map(|textures| {
+            let texture = &textures[usize::from(strength.min(100).saturating_sub(1)) / 20];
+            Frost {
+                bounds,
+                texture: texture.id(),
+                uv: cover_uv(bounds, texture.size_vec2()),
+            }
+        });
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("card-frost"), scene));
 }
 
