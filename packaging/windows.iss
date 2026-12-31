@@ -29,14 +29,33 @@ WizardSmallImageFile=aurora-mark.bmp
 OutputDir=..\dist
 OutputBaseFilename=aurora-toolkit-desktop-v1.0-beta.1-windows-{#PackageArch}-setup
 UninstallDisplayIcon={app}\AuroraToolkitDesktop.exe
+SetupIconFile=..\assets\icon.ico
 Compression=lzma2
 SolidCompression=yes
 
 [Files]
 Source: "{#Binary}"; DestDir: "{app}"; DestName: "AuroraToolkitDesktop.exe"; Flags: ignoreversion
+Source: "toolkit-portable"; DestDir: "{app}"; Flags: ignoreversion; Check: IsPortable
+#ifdef ClassicBinary
+Source: "{#ClassicBinary}"; DestDir: "{app}"; DestName: "AuroraToolkitClassic.exe"; Flags: ignoreversion
+#endif
+#ifdef AdbDir
+Source: "{#AdbDir}\adb.exe"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
+Source: "{#AdbDir}\fastboot.exe"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
+Source: "{#AdbDir}\AdbWinApi.dll"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
+Source: "{#AdbDir}\AdbWinUsbApi.dll"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
+Source: "{#AdbDir}\NOTICE.txt"; DestDir: "{app}\platform-tools"; Flags: ignoreversion
+#endif
+#ifdef ScrcpyDir
+Source: "{#ScrcpyDir}\*"; DestDir: "{app}\scrcpy"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
+
+[Tasks]
+Name: "desktopicon"; Description: "Add a desktop shortcut"; Flags: unchecked; Check: not IsPortable
 
 [Icons]
 Name: "{autoprograms}\Aurora Toolkit Desktop"; Filename: "{app}\AuroraToolkitDesktop.exe"; Check: not IsPortable
+Name: "{userdesktop}\Aurora Toolkit Desktop"; Filename: "{app}\AuroraToolkitDesktop.exe"; Tasks: desktopicon; Check: not IsPortable
 
 [Run]
 Filename: "{app}\AuroraToolkitDesktop.exe"; Description: "Launch Aurora Toolkit Desktop"; Flags: nowait postinstall skipifsilent
@@ -79,4 +98,13 @@ begin
       WizardForm.DirEdit.Text := ExpandConstant('{localappdata}\Programs\Aurora Toolkit Desktop');
   end;
   Result := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  case CurStep of
+    ssInstall: Log('Aurora phase copying');
+    ssPostInstall: Log('Aurora phase links');
+    ssDone: Log('Aurora phase cleanup');
+  end;
 end;

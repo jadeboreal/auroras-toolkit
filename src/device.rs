@@ -59,6 +59,19 @@ impl Adb {
                             .join(name);
                         path.is_file().then_some(path)
                     })
+            })
+            .or_else(|| {
+                let base = PathBuf::from(env::var_os(if cfg!(windows) {
+                    "LOCALAPPDATA"
+                } else {
+                    "HOME"
+                })?);
+                let path = base
+                    .join("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join(name);
+                path.is_file().then_some(path)
             });
         Self(candidate.unwrap_or_else(|| name.into()))
     }
@@ -90,7 +103,7 @@ impl Adb {
         }
     }
 
-    fn text(&self, serial: Option<&str>, args: &[&str]) -> Result<String, String> {
+    pub fn text(&self, serial: Option<&str>, args: &[&str]) -> Result<String, String> {
         Ok(String::from_utf8_lossy(&self.run(serial, args)?.stdout)
             .trim()
             .to_owned())

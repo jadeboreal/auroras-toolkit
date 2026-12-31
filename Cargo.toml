@@ -3,8 +3,17 @@ name = "aurora-toolkit-desktop"
 version = "1.0.0-beta.1"
 edition = "2021"
 
+[features]
+installer = []
+
+[[bin]]
+name = "aurora-toolkit-installer"
+path = "src/bin/installer.rs"
+required-features = ["installer"]
+
 [dependencies]
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [profile.release]
 strip = true

@@ -1,10 +1,16 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod device;
-mod theme;
+mod native_tools;
 
-use device::{Adb, Device, Entry, STORAGE};
-use eframe::egui::{self, Align, Color32, Context, Layout, RichText, ScrollArea, TextEdit, Ui};
+use aurora_toolkit_desktop::{
+    binaries::{self, Binaries},
+    classic,
+    device::{Adb, Device, Entry, STORAGE},
+    preferences::Preferences,
+    theme::{self, DesktopTheme, Theme},
+    visual::{self, Icon},
+};
+use eframe::egui::{self, Align, Context, Layout, RichText, ScrollArea, TextEdit, Ui};
 use std::{
     env,
     path::PathBuf,
@@ -12,45 +18,83 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use theme::{DesktopTheme, Theme};
 
 const VERSION: &str = "v1.0-beta.1";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
+    Home,
     Device,
     Files,
     Apps,
-    Tools,
+    Install,
+    Screen,
+    Legacy(&'static str),
+    Classic,
     Settings,
 }
 
 impl Page {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 18] = [
+        Self::Home,
         Self::Device,
-        Self::Files,
+        Self::Legacy("battery"),
+        Self::Legacy("imei"),
+        Self::Legacy("guides"),
+        Self::Legacy("flash"),
+        Self::Install,
         Self::Apps,
-        Self::Tools,
+        Self::Legacy("power"),
+        Self::Files,
+        Self::Screen,
+        Self::Legacy("logcat"),
+        Self::Legacy("wireless"),
+        Self::Legacy("terminal"),
+        Self::Legacy("screentest"),
+        Self::Classic,
         Self::Settings,
+        Self::Legacy("update"),
     ];
 
     fn label(self) -> &'static str {
         match self {
-            Self::Device => "Device overview",
-            Self::Files => "File browser",
+            Self::Home => "Home",
+            Self::Device => "Device",
+            Self::Files => "Files",
             Self::Apps => "Apps",
-            Self::Tools => "Device tools",
+            Self::Install => "Install",
+            Self::Screen => "Screen",
+            Self::Classic => "Classic tools",
             Self::Settings => "Settings",
+            Self::Legacy(key) => classic::tool(key).nav_label(),
         }
     }
 
-    fn icon(self) -> &'static str {
+    fn icon(self) -> Icon {
         match self {
-            Self::Device => "▣",
-            Self::Files => "▤",
-            Self::Apps => "▦",
-            Self::Tools => "◈",
-            Self::Settings => "⚙",
+            Self::Home => Icon::Home,
+            Self::Device => Icon::Phone,
+            Self::Files => Icon::Folder,
+            Self::Apps => Icon::Apps,
+            Self::Install => Icon::Install,
+            Self::Screen => Icon::Camera,
+            Self::Classic => Icon::Spark,
+            Self::Settings => Icon::Settings,
+            Self::Legacy(key) => classic::tool(key).icon,
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Home => "Manage your connected Android devices.",
+            Self::Device => "Hardware, Android version, and battery.",
+            Self::Files => "Browse and transfer files in shared storage.",
+            Self::Apps => "Find user and system packages.",
+            Self::Install => "Install Android app packages.",
+            Self::Screen => "Capture screenshots or mirror a connected device.",
+            Self::Classic => "Open the original desktop Toolkit's advanced tools.",
+            Self::Settings => "Customize the app",
+            Self::Legacy(key) => classic::tool(key).summary,
         }
     }
 }
@@ -60,19 +104,23 @@ enum ResultData {
     Files(String, Vec<Entry>),
     Apps(Vec<String>),
     Message(String),
+    ToolOutput(&'static str, String),
 }
 
 enum Event {
     Devices(Result<Vec<Device>, String>),
     Action(String, Result<ResultData, String>),
     Theme(DesktopTheme),
+    Binary(usize, Result<Option<String>, String>),
 }
 
 struct Toolkit {
     tx: Sender<Event>,
     rx: Receiver<Event>,
     adb: Adb,
-    adb_text: String,
+    binaries: Binaries,
+    sidebar_collapsed: bool,
+    native: native_tools::NativeTools,
     devices: Vec<Device>,
     selected: Option<String>,
     scanning: bool,
@@ -91,27 +139,41 @@ struct Toolkit {
     screenshot_folder: String,
     downgrade: bool,
     choice: Theme,
+    large_text: bool,
+    appearance: Preferences,
+    install_dir: Option<PathBuf>,
+    brand: egui::TextureHandle,
+    wallpaper: egui::TextureHandle,
+    blurred_wallpaper: egui::TextureHandle,
+    classic_filter: String,
     desktop_theme: DesktopTheme,
 }
 
 impl Toolkit {
     fn new(ctx: &Context) -> Self {
         let (tx, rx) = mpsc::channel();
-        let adb = Adb::discover();
         let folder = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
+        let install_dir = env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(PathBuf::from));
+        let preferences = Preferences::load(install_dir.as_deref());
+        let binaries = Binaries::load(install_dir.as_deref());
+        let adb = Adb(binaries.executable(0, install_dir.as_deref()));
         let app = Self {
             tx,
             rx,
-            adb_text: adb.0.to_string_lossy().into_owned(),
+            binaries,
+            sidebar_collapsed: false,
+            native: native_tools::NativeTools::default(),
             adb,
             devices: Vec::new(),
             selected: None,
             scanning: false,
             last_scan: None,
             scan_error: None,
-            page: Page::Device,
+            page: Page::Home,
             busy: false,
             status: None,
             overview: Vec::new(),
@@ -123,10 +185,18 @@ impl Toolkit {
             local_path: folder.to_string_lossy().into_owned(),
             screenshot_folder: folder.to_string_lossy().into_owned(),
             downgrade: false,
-            choice: Theme::System,
+            choice: preferences.theme,
+            large_text: preferences.large_text,
+            appearance: preferences,
+            install_dir,
+            brand: visual::brand_texture(ctx),
+            wallpaper: visual::wallpaper_texture(ctx),
+            blurred_wallpaper: visual::blurred_wallpaper_texture(ctx),
+            classic_filter: String::new(),
             desktop_theme: DesktopTheme::default(),
         };
         theme::apply(ctx, app.choice, &app.desktop_theme);
+        preferences.apply(ctx);
         app.work(ctx, || Event::Theme(DesktopTheme::detect()));
         app
     }
@@ -149,6 +219,20 @@ impl Toolkit {
         self.work(ctx, move || Event::Devices(adb.devices()));
     }
 
+    fn apply_binaries(&mut self, ctx: &Context) {
+        if let Err(error) = self.binaries.save(self.install_dir.as_deref()) {
+            self.status = Some((error.to_string(), true));
+            return;
+        }
+        let next = self.binaries.executable(0, self.install_dir.as_deref());
+        if next != self.adb.0 {
+            self.adb = Adb(next);
+            self.devices.clear();
+            self.select(ctx, None);
+            self.scan(ctx);
+        }
+    }
+
     fn serial(&self) -> Option<&str> {
         let serial = self.selected.as_deref()?;
         self.devices
@@ -165,6 +249,15 @@ impl Toolkit {
         let Some(serial) = self.serial().map(str::to_owned) else {
             return;
         };
+        self.act_for(ctx, serial, job);
+    }
+
+    fn act_for(
+        &mut self,
+        ctx: &Context,
+        serial: String,
+        job: impl FnOnce(Adb, &str) -> Result<ResultData, String> + Send + 'static,
+    ) {
         if self.busy {
             return;
         }
@@ -201,6 +294,7 @@ impl Toolkit {
     }
 
     fn select(&mut self, ctx: &Context, selected: Option<String>) {
+        self.native.clear_outputs();
         self.selected = selected;
         self.directory = STORAGE.into();
         self.overview.clear();
@@ -213,9 +307,18 @@ impl Toolkit {
     fn events(&mut self, ctx: &Context) {
         while let Ok(event) = self.rx.try_recv() {
             match event {
+                Event::Binary(index, result) => match result {
+                    Ok(Some(path)) => {
+                        self.binaries.0[index] = path;
+                        self.apply_binaries(ctx);
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.status = Some((error, true)),
+                },
                 Event::Theme(desktop) => {
                     self.desktop_theme = desktop;
                     theme::apply(ctx, self.choice, &self.desktop_theme);
+                    self.appearance.apply(ctx);
                 }
                 Event::Devices(result) => {
                     self.last_scan = Some(Instant::now());
@@ -248,7 +351,7 @@ impl Toolkit {
                 }
                 Event::Action(serial, data) => {
                     self.busy = false;
-                    if self.selected.as_deref() != Some(&serial) {
+                    if self.selected.as_deref().unwrap_or("") != serial {
                         continue;
                     }
                     match data {
@@ -259,6 +362,9 @@ impl Toolkit {
                         }
                         Ok(ResultData::Apps(apps)) => self.apps = apps,
                         Ok(ResultData::Message(message)) => self.status = Some((message, false)),
+                        Ok(ResultData::ToolOutput(key, message)) => {
+                            self.native.set_output(key, message)
+                        }
                         Err(error) => self.status = Some((error, true)),
                     }
                 }
@@ -267,30 +373,87 @@ impl Toolkit {
     }
 
     fn sidebar(&mut self, ctx: &Context) {
-        egui::SidePanel::left("navigation")
-            .exact_width(220.0)
-            .show(ctx, |ui| {
-                ui.add_space(12.0);
-                ui.label(
-                    RichText::new("◈  AURORA TOOLKIT")
-                        .strong()
-                        .size(17.0)
-                        .color(ui.visuals().hyperlink_color),
-                );
-                ui.label(RichText::new("Desktop  ·  ".to_owned() + VERSION).weak());
-                ui.add_space(18.0);
-                ui.strong("Connected device");
-                let mut selected = self.selected.clone();
-                let label = selected
-                    .as_ref()
-                    .and_then(|serial| self.devices.iter().find(|d| &d.serial == serial))
-                    .map(|d| d.model.as_str())
-                    .unwrap_or("No device connected");
+        let panel = if self.appearance.sidebar_right {
+            egui::SidePanel::right("navigation-right")
+        } else {
+            egui::SidePanel::left("navigation-left")
+        };
+        let visuals = &ctx.style().visuals;
+        let fill = if let Some(palette) = self.choice.legacy_palette() {
+            palette.background.lerp_to_gamma(palette.panel, 0.64)
+        } else {
+            visuals.panel_fill
+        };
+        let corners = egui::CornerRadius::same(20);
+        let width = if self.sidebar_collapsed { 62. } else { 204. };
+        let screen = ctx.input(|input| input.screen_rect());
+        let left = if self.appearance.sidebar_right {
+            screen.right() - width
+        } else {
+            screen.left()
+        };
+        let bounds = egui::Rect::from_min_size(
+            egui::pos2(left, screen.top()),
+            egui::vec2(width, screen.height()),
+        )
+        .shrink(3.);
+        let frost = visual::frosted_shape(ctx, bounds, corners, 255);
+        if let Some(shape) = &frost {
+            ctx.layer_painter(egui::LayerId::background())
+                .add(shape.clone());
+        }
+        let tint = if frost.is_some() {
+            egui::Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), 187)
+        } else {
+            fill
+        };
+        let rail = egui::Frame::new()
+            .fill(tint)
+            .inner_margin(9)
+            .outer_margin(3)
+            .corner_radius(corners)
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                visuals.widgets.noninteractive.bg_stroke.color,
+            ));
+        panel.exact_width(width).frame(rail).show(ctx, |ui| {
+            ui.add_space(4.);
+            ui.horizontal(|ui| {
+                let (icon, title) = if self.sidebar_collapsed {
+                    (Icon::Expand, "Expand sidebar")
+                } else {
+                    (Icon::Collapse, "Minimize sidebar")
+                };
+                if visual::icon_button(ui, icon, title).clicked() {
+                    self.sidebar_collapsed = !self.sidebar_collapsed;
+                }
+                if !self.sidebar_collapsed {
+                    ui.image((self.brand.id(), egui::vec2(28.0, 28.0)));
+                    ui.label(RichText::new("Toolkit").strong().size(21.))
+                        .on_hover_text(VERSION);
+                }
+            });
+            ui.add_space(8.0);
+            let mut selected = self.selected.clone();
+            let label = selected
+                .as_ref()
+                .and_then(|serial| self.devices.iter().find(|d| &d.serial == serial))
+                .map(|d| d.model.clone())
+                .unwrap_or_else(|| "No phone".into());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.;
+                let picker_width = if self.sidebar_collapsed {
+                    ui.available_width().max(35.)
+                } else {
+                    (ui.available_width() - 41.).max(75.)
+                };
                 ui.add_enabled_ui(!self.busy, |ui| {
-                    egui::ComboBox::from_id_salt("device-menu")
-                        .width(195.0)
-                        .selected_text(label)
-                        .show_ui(ui, |ui| {
+                    visual::dropdown(
+                        ui,
+                        "device-menu",
+                        if self.sidebar_collapsed { "" } else { &label },
+                        picker_width,
+                        |ui| {
                             if self.devices.is_empty() {
                                 ui.label("No devices found");
                             }
@@ -301,41 +464,166 @@ impl Toolkit {
                                     format!("{} · {}", device.model, device.state),
                                 );
                             }
-                        });
+                        },
+                    );
                 });
-                if selected != self.selected {
-                    self.select(ctx, selected);
+                if !self.sidebar_collapsed
+                    && ui
+                        .add_enabled_ui(!self.scanning, |ui| {
+                            visual::icon_button(ui, Icon::Refresh, "Refresh connected devices")
+                        })
+                        .inner
+                        .clicked()
+                {
+                    self.scan(ctx);
                 }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!self.scanning, egui::Button::new("↻  Refresh"))
-                        .clicked()
-                    {
-                        self.scan(ctx);
-                    }
-                    if self.scanning {
-                        ui.spinner();
+            });
+            if selected != self.selected {
+                self.select(ctx, selected);
+            }
+            ui.add_space(2.);
+            ui.spacing_mut().item_spacing.y = 2.;
+            ScrollArea::vertical()
+                .id_salt("tool-navigation")
+                .max_height((ui.available_height() - 93.).max(44.))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for page in Page::ALL {
+                        if !matches!(page, Page::Settings | Page::Legacy("update")) {
+                            self.sidebar_item(ui, page);
+                        }
                     }
                 });
-                ui.separator();
-                for page in Page::ALL {
-                    let label = format!("{}    {}", page.icon(), page.label());
-                    if ui
-                        .add_enabled(
-                            !self.busy,
-                            egui::Button::new(label)
-                                .selected(page == self.page)
-                                .min_size(egui::vec2(192.0, 34.0)),
-                        )
-                        .clicked()
-                        && page != self.page
-                    {
-                        self.page = page;
-                        self.status = None;
-                        self.load(ctx);
+            ui.separator();
+            self.sidebar_item(ui, Page::Settings);
+            self.sidebar_item(ui, Page::Legacy("update"));
+        });
+    }
+
+    fn sidebar_item(&mut self, ui: &mut Ui, page: Page) {
+        if ui
+            .add_enabled_ui(!self.busy, |ui| {
+                visual::nav_item(
+                    ui,
+                    page.icon(),
+                    page.label(),
+                    page == self.page,
+                    self.sidebar_collapsed,
+                )
+            })
+            .inner
+            .on_hover_text(page.description())
+            .clicked()
+        {
+            self.navigate(&ui.ctx().clone(), page);
+        }
+    }
+
+    fn navigate(&mut self, ctx: &Context, page: Page) {
+        if self.page != page {
+            self.page = page;
+            self.status = None;
+            self.load(ctx);
+        }
+    }
+
+    fn classic_tools(&mut self, ui: &mut Ui) {
+        ui.label("These tools open in the classic Toolkit window.");
+        ui.add(
+            TextEdit::singleline(&mut self.classic_filter)
+                .hint_text("Find a tool")
+                .desired_width(310.),
+        );
+        if classic::executable(self.install_dir.as_deref()).is_none() {
+            ui.label("This package does not include the Classic Tools companion.");
+            return;
+        }
+        let filter = self.classic_filter.trim().to_lowercase();
+        ScrollArea::vertical()
+            .id_salt("classic-tools")
+            .show(ui, |ui| {
+                for tool in classic::TOOLS.iter().filter(|tool| {
+                    tool.label.to_lowercase().contains(&filter)
+                        || tool.summary.to_lowercase().contains(&filter)
+                }) {
+                    if visual::tile(ui, tool.icon, tool.label, tool.summary).clicked() {
+                        self.open_classic(tool.page);
                     }
                 }
             });
+    }
+
+    fn open_classic(&mut self, page: &str) {
+        if let Err(error) = classic::open(
+            self.install_dir.as_deref(),
+            page,
+            self.selected.as_deref(),
+            &self.adb.0,
+            self.choice,
+            &self.binaries,
+        ) {
+            self.status = Some((error.to_string(), true));
+        }
+    }
+
+    fn home(&mut self, ui: &mut Ui) {
+        visual::card(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.image((self.brand.id(), egui::vec2(50., 50.)));
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Aurora Toolkit").size(25.).strong());
+                    if let Some(device) = self
+                        .devices
+                        .iter()
+                        .find(|device| Some(&device.serial) == self.selected.as_ref())
+                    {
+                        ui.label(format!(
+                            "{} · {}",
+                            device.model,
+                            if device.state == "device" {
+                                "Connected"
+                            } else {
+                                &device.state
+                            }
+                        ));
+                    } else {
+                        ui.label("Connect a device with USB debugging enabled.");
+                    }
+                });
+            });
+        });
+        if self.scan_error.is_some() {
+            visual::card(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("ADB is unavailable.");
+                    if visual::button(ui, Icon::Settings, "Configure Platform Tools").clicked() {
+                        self.navigate(&ui.ctx().clone(), Page::Settings);
+                    }
+                });
+            });
+        }
+        ui.add_space(10.);
+        for pair in [
+            [Page::Device, Page::Files],
+            [Page::Apps, Page::Install],
+            [Page::Screen, Page::Classic],
+        ] {
+            ui.columns(2, |columns| {
+                for (column, page) in columns.iter_mut().zip(pair) {
+                    let description = if self.appearance.show_descriptions {
+                        page.description()
+                    } else {
+                        ""
+                    };
+                    if visual::tile(column, page.icon(), page.label(), description).clicked() {
+                        self.navigate(&column.ctx().clone(), page);
+                    }
+                }
+            });
+            ui.add_space(5.);
+        }
     }
 
     fn device(&mut self, ui: &mut Ui) {
@@ -379,7 +667,7 @@ impl Toolkit {
         });
         ui.label("Local file to upload or existing folder for downloads");
         ui.add(TextEdit::singleline(&mut self.local_path).desired_width(440.0));
-        if ui.button("Upload file").clicked() {
+        if visual::button(ui, Icon::Install, "Upload file").clicked() {
             let path = PathBuf::from(self.local_path.trim());
             let directory = self.directory.clone();
             if !path.is_file() {
@@ -405,7 +693,7 @@ impl Toolkit {
                 for file in &self.files[range] {
                     ui.horizontal(|ui| {
                         if file.directory {
-                            if ui.button(format!("▤  {}", file.name())).clicked() {
+                            if visual::button(ui, Icon::Folder, file.name()).clicked() {
                                 open = Some(file.path.clone());
                             }
                         } else {
@@ -471,7 +759,7 @@ impl Toolkit {
             });
     }
 
-    fn tools(&mut self, ui: &mut Ui) {
+    fn install_page(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         ui.strong("Install APK");
         ui.add(
@@ -480,7 +768,7 @@ impl Toolkit {
                 .desired_width(440.0),
         );
         ui.checkbox(&mut self.downgrade, "Allow version downgrade");
-        if ui.button("Install APK").clicked() {
+        if visual::button(ui, Icon::Install, "Install APK").clicked() {
             let path = PathBuf::from(self.local_path.trim());
             let downgrade = self.downgrade;
             let is_apk = path
@@ -496,11 +784,26 @@ impl Toolkit {
                 });
             }
         }
-        ui.separator();
+    }
+
+    fn screen_page(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if visual::button(ui, Icon::Camera, "Start mirroring").clicked() {
+            if let Some(serial) = self.serial() {
+                let executable = self.binaries.executable(2, self.install_dir.as_deref());
+                if let Err(error) = aurora_toolkit_desktop::device::command(executable)
+                    .args(["--serial", serial])
+                    .env("ADB", &self.adb.0)
+                    .spawn()
+                {
+                    self.status = Some((format!("Could not start scrcpy: {error}"), true));
+                }
+            }
+        }
         ui.strong("Capture screenshot");
         ui.label("Save to existing local folder");
         ui.add(TextEdit::singleline(&mut self.screenshot_folder).desired_width(440.0));
-        if ui.button("Save PNG").clicked() {
+        if visual::button(ui, Icon::Camera, "Save PNG").clicked() {
             let target = PathBuf::from(self.screenshot_folder.trim());
             let seconds = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -514,42 +817,163 @@ impl Toolkit {
     }
 
     fn settings(&mut self, ui: &mut Ui) {
-        ui.strong("Appearance");
+        let output = ScrollArea::vertical()
+            .id_salt("settings-scroll")
+            .show(ui, |ui| self.settings_cards(ui));
+        visual::scroll_fade(
+            ui,
+            output.inner_rect,
+            output.state.offset.y,
+            output.content_size.y,
+        );
+    }
+
+    fn settings_cards(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
         let mut choice = self.choice;
-        egui::ComboBox::from_id_salt("theme")
-            .selected_text(choice.label())
-            .show_ui(ui, |ui| {
-                for item in [Theme::System, Theme::Aurora, Theme::Dark, Theme::Light] {
-                    ui.selectable_value(&mut choice, item, item.label());
+        let mut changed = false;
+        visual::card(ui, |ui| {
+            ui.set_min_width((width - 34.).max(1.));
+            ui.heading(RichText::new("Appearance").size(17.).strong());
+            ui.horizontal(|ui| {
+                ui.label("Theme");
+                visual::dropdown(ui, "theme", choice.label(), 120., |ui| {
+                    for item in Theme::ALL {
+                        ui.selectable_value(&mut choice, item, item.label());
+                    }
+                });
+                if choice == Theme::System {
+                    ui.label(&self.desktop_theme.name);
                 }
             });
-        if choice != self.choice {
+            changed |= settings_slider(
+                ui,
+                "Card opacity",
+                &mut self.appearance.card_opacity,
+                20..=100,
+                "%",
+            );
+            changed |= settings_slider(
+                ui,
+                "Interface blur",
+                &mut self.appearance.interface_blur,
+                0..=100,
+                "%",
+            );
+            changed |= settings_slider(ui, "Roundness", &mut self.appearance.roundness, 0..=32, "");
+            changed |= ui
+                .checkbox(&mut self.large_text, "Larger interface text")
+                .changed();
+            changed |= ui
+                .checkbox(&mut self.appearance.animations, "Interface animations")
+                .changed();
+        });
+        visual::card(ui, |ui| {
+            ui.set_min_width((width - 34.).max(1.));
+            ui.heading(RichText::new("Wallpaper").size(17.).strong());
+            ui.label("Aurora Toolkit mobile wallpaper");
+            changed |= settings_slider(
+                ui,
+                "Dimming",
+                &mut self.appearance.wallpaper_dim,
+                0..=100,
+                "%",
+            );
+        });
+        visual::card(ui, |ui| {
+            ui.set_min_width((width - 34.).max(1.));
+            ui.heading(RichText::new("Tool locations").size(17.).strong());
+            for (index, name) in binaries::NAMES.iter().take(binaries::COUNT).enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add_sized([74., 34.], egui::Label::new(*name));
+                    let field_width = (ui.available_width() - 128.).max(50.);
+                    let hint = Binaries::default().executable(index, self.install_dir.as_deref());
+                    let edit = ui.add_sized(
+                        [field_width, 34.],
+                        TextEdit::singleline(&mut self.binaries.0[index])
+                            .hint_text(hint.to_string_lossy()),
+                    );
+                    if edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                        self.apply_binaries(ui.ctx());
+                    }
+                    if visual::button(ui, Icon::Folder, "Browse").clicked() {
+                        self.work(ui.ctx(), move || {
+                            Event::Binary(
+                                index,
+                                binaries::browse().map_err(|error| error.to_string()),
+                            )
+                        });
+                    }
+                });
+            }
+            if visual::button(ui, Icon::Refresh, "Apply tool locations").clicked() {
+                self.apply_binaries(ui.ctx());
+            }
+        });
+        visual::card(ui, |ui| {
+            ui.set_min_width((width - 34.).max(1.));
+            ui.heading(RichText::new("Behavior").size(17.).strong());
+            changed |= ui
+                .checkbox(
+                    &mut self.appearance.sidebar_right,
+                    "Place sidebar on the right",
+                )
+                .changed();
+            changed |= ui
+                .checkbox(&mut self.appearance.show_descriptions, "Show descriptions")
+                .changed();
+            changed |= ui
+                .checkbox(&mut self.appearance.monospace, "Monospace Toolkit font")
+                .changed();
+            if visual::button(ui, Icon::Settings, "Classic Settings").clicked() {
+                self.open_classic("settings");
+            }
+        });
+        if choice != self.choice || changed {
             self.choice = choice;
+            self.appearance.theme = choice;
+            self.appearance.large_text = self.large_text;
             theme::apply(ui.ctx(), choice, &self.desktop_theme);
+            self.appearance.apply(ui.ctx());
+            if let Err(error) = self.appearance.save(self.install_dir.as_deref()) {
+                self.status = Some((format!("Could not save appearance: {error}"), true));
+            }
         }
-        if choice == Theme::System {
-            ui.label(&self.desktop_theme.name);
-        }
-        ui.separator();
-        ui.strong("Android Platform Tools");
-        ui.label("ADB executable");
-        ui.add(TextEdit::singleline(&mut self.adb_text).desired_width(440.0));
-        if ui
-            .add_enabled(!self.scanning, egui::Button::new("Apply and scan"))
-            .clicked()
-        {
-            self.adb = Adb(PathBuf::from(self.adb_text.trim()));
-            self.devices.clear();
-            self.select(ui.ctx(), None);
-            self.scan(ui.ctx());
-        }
-        ui.hyperlink_to(
-            "Download Android Platform Tools",
-            "https://developer.android.com/tools/releases/platform-tools",
-        );
     }
 }
 
+fn settings_slider(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut u8,
+    range: std::ops::RangeInclusive<u8>,
+    suffix: &str,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.add_sized([106., 21.], egui::Label::new(label));
+        let width = (ui.available_width() - 50.).max(52.);
+        ui.spacing_mut().slider_width = width;
+        let changed = ui
+            .scope(|ui| {
+                let accent = ui.visuals().hyperlink_color;
+                let visuals = ui.visuals_mut();
+                visuals.selection.bg_fill = accent;
+                visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(76, 84, 100);
+                visuals.widgets.hovered.bg_fill = accent;
+                visuals.widgets.active.bg_fill = accent;
+                ui.add(
+                    egui::Slider::new(value, range)
+                        .show_value(false)
+                        .trailing_fill(true),
+                )
+                .changed()
+            })
+            .inner;
+        ui.label(format!("{value}{suffix}"));
+        changed
+    })
+    .inner
+}
 impl eframe::App for Toolkit {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.events(ctx);
@@ -560,28 +984,64 @@ impl eframe::App for Toolkit {
             self.scan(ctx);
         }
         ctx.request_repaint_after(Duration::from_secs(2));
+        let backdrop = ctx.input(|input| input.screen_rect());
+        if let Some(palette) = self.choice.legacy_palette() {
+            visual::wallpaper_on(
+                &ctx.layer_painter(egui::LayerId::background()),
+                backdrop,
+                &self.wallpaper,
+                palette.background,
+                f32::from(self.appearance.wallpaper_dim) / 100.,
+            );
+        }
+        let themed = self.choice.legacy_palette().is_some();
+        visual::frost_context(
+            ctx,
+            backdrop,
+            &self.blurred_wallpaper,
+            if themed {
+                self.appearance.interface_blur
+            } else {
+                0
+            },
+        );
         self.sidebar(ctx);
-        egui::CentralPanel::default().show(ctx, |ui| {
+        let frame = egui::Frame::new()
+            .fill(if themed {
+                egui::Color32::TRANSPARENT
+            } else {
+                ctx.style().visuals.panel_fill
+            })
+            .inner_margin(egui::Margin::symmetric(30, 16));
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
             ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                ui.heading(RichText::new(self.page.label()).size(30.0));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.busy {
-                        ui.spinner();
-                    }
-                    if self.page != Page::Settings
-                        && ui
-                            .add_enabled(
-                                self.serial().is_some() && !self.busy,
-                                egui::Button::new("Reload"),
-                            )
-                            .clicked()
-                    {
-                        self.load(ctx);
-                    }
-                });
-            });
-            ui.separator();
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), 48.),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    visual::icon(ui, self.page.icon(), 24., ui.visuals().hyperlink_color);
+                    ui.heading(RichText::new(self.page.label()).size(32.0).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if self.busy {
+                            ui.spinner();
+                        }
+                        if matches!(self.page, Page::Device | Page::Files | Page::Apps)
+                            && ui
+                                .add_enabled_ui(self.serial().is_some() && !self.busy, |ui| {
+                                    visual::button(ui, Icon::Refresh, "Reload")
+                                })
+                                .inner
+                                .clicked()
+                        {
+                            self.load(ctx);
+                        }
+                    });
+                },
+            );
+            if self.appearance.show_descriptions {
+                ui.label(self.page.description());
+            }
+            ui.add_space(7.);
             if let Some((message, error)) = &self.status {
                 if *error {
                     ui.colored_label(ui.visuals().error_fg_color, message);
@@ -589,23 +1049,56 @@ impl eframe::App for Toolkit {
                     ui.label(message);
                 }
             }
+            let advanced = match self.page {
+                Page::Device => Some(("device", "Detailed diagnostics")),
+                Page::Files => Some(("files", "Classic file browser")),
+                Page::Apps => Some(("apps", "Debloat and extract")),
+                Page::Install => Some(("install", "Batch and split APKs")),
+                Page::Screen => Some(("screen", "Screen mirroring")),
+                _ => None,
+            };
             if self.page == Page::Settings {
                 self.settings(ui);
-            } else if self.serial().is_none() {
-                if let Some(error) = &self.scan_error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                } else if self.selected.is_some() {
-                    ui.label("Unlock the device and approve the USB debugging prompt if shown.");
-                } else {
-                    ui.label("Connect an Android device with USB debugging enabled.");
-                }
+            } else if self.page == Page::Home {
+                ScrollArea::vertical()
+                    .id_salt("home-scroll")
+                    .show(ui, |ui| self.home(ui));
+            } else if self.page == Page::Classic {
+                self.classic_tools(ui);
+            } else if let Page::Legacy(key) = self.page {
+                let output = ScrollArea::vertical()
+                    .id_salt(("native-tool", key))
+                    .show(ui, |ui| self.native_page(ui, key));
+                visual::scroll_fade(
+                    ui,
+                    output.inner_rect,
+                    output.state.offset.y,
+                    output.content_size.y,
+                );
             } else {
-                ui.add_enabled_ui(!self.busy, |ui| match self.page {
-                    Page::Device => self.device(ui),
-                    Page::Files => self.files(ui),
-                    Page::Apps => self.apps(ui),
-                    Page::Tools => self.tools(ui),
-                    Page::Settings => (),
+                let width = ui.available_width();
+                visual::card(ui, |ui| {
+                    ui.set_min_width((width - 34.).max(1.));
+                    if let Some((key, label)) = advanced {
+                        if key != "screen"
+                            && classic::executable(self.install_dir.as_deref()).is_some()
+                            && visual::button(ui, classic::tool(key).icon, label).clicked()
+                        {
+                            self.open_classic(key);
+                        }
+                    }
+                    if self.serial().is_none() {
+                        self.show_connection_hint(ui);
+                        return;
+                    }
+                    ui.add_enabled_ui(!self.busy, |ui| match self.page {
+                        Page::Device => self.device(ui),
+                        Page::Files => self.files(ui),
+                        Page::Apps => self.apps(ui),
+                        Page::Install => self.install_page(ui),
+                        Page::Screen => self.screen_page(ui),
+                        Page::Home | Page::Classic | Page::Settings | Page::Legacy(_) => (),
+                    });
                 });
             }
         });
@@ -617,28 +1110,11 @@ fn main() -> eframe::Result {
         println!("Aurora Toolkit Desktop {VERSION}");
         return Ok(());
     }
-    let icon = egui::IconData {
-        rgba: (0..32)
-            .flat_map(|y: i32| {
-                (0..32).flat_map(move |x: i32| {
-                    let distance = (x - 15).abs() + (y - 15).abs();
-                    let color = if (7..=11).contains(&distance) {
-                        Color32::from_rgb(107, 219, 174)
-                    } else {
-                        Color32::from_rgb(20, 34, 49)
-                    };
-                    color.to_array()
-                })
-            })
-            .collect(),
-        width: 32,
-        height: 32,
-    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1000.0, 690.0])
+            .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([680.0, 480.0])
-            .with_icon(icon),
+            .with_icon(visual::brand()),
         ..Default::default()
     };
     eframe::run_native(

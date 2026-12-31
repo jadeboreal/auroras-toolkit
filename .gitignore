@@ -2,3 +2,4 @@
 /dist
 /packaging/aurora-wizard.bmp
 /packaging/aurora-mark.bmp
+/legacy/__pycache__/

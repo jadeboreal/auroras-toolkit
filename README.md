@@ -8,7 +8,7 @@ Get the archive or installer for your system from the [desktop beta release](htt
 
 - Windows setup can install a Start menu shortcut for the current user or extract a portable copy. You can also extract the portable ZIP directly.
 - On Linux, extract the archive and run `./aurora-toolkit-desktop` for portable use or `./setup-linux.sh` to choose how to install it.
-- The app uses [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). Put `adb` on PATH, put a platform-tools folder alongside the executable, or choose the executable in Settings. On architectures where Google's build is unavailable, use your distribution's Android platform tools package.
+- Settings detects bundled tools beside the app and otherwise uses PATH. Set custom paths for ADB, Fastboot, or scrcpy in Tool locations. Linux also has an Odin4 selector.
 - Connect a device with USB debugging enabled and approve the device-side authorization prompt.
 - Native / system appearance follows the desktop’s light or dark preference. It reads the Windows accent when available, and uses GNOME or KDE appearance information where those desktop settings are available. Aurora, Light, and Dark are also available.
 
@@ -16,4 +16,8 @@ Get the archive or installer for your system from the [desktop beta release](htt
 
 Use stable Rust and run `cargo build --locked --release` or `cargo test --locked` from this folder. Linux needs OpenGL and either an X11 or Wayland desktop. On Ubuntu, install `libgl1-mesa-dev libxkbcommon-dev libwayland-dev` before building.
 
-To build the Windows setup, run `packaging/wizard-art.ps1` and compile `packaging/windows.iss` with Inno Setup 6. Its `Binary`, `Architecture`, and `PackageArch` defines allow packaging each Windows target. The desktop beta workflow builds and packages all targets.
+To build the standalone Aurora Windows installer, run `packaging/build-aurora-installer.ps1 -Iscc <path-to-ISCC.exe> -Windres <path-to-target-windres.exe>` with a matching Windows GNU Rust toolchain. The script builds the app, embeds the Inno Setup installation engine in a second executable, and places the GUI installer and portable ZIP in `dist`. The app supports per-user or portable appearance settings.
+
+For the bundled Windows build, pass `-AdbDir` with the Android SDK platform-tools directory, `-ScrcpyDir` with the official extracted scrcpy release, and `-ClassicBinary` with the packaged Classic Tools executable. Build that executable from `legacy/Toolkit.py` using PyInstaller with `--onefile --windowed --name AuroraToolkitClassic`, including `legacy/resources` as `resources` and `legacy/sources.html` at the bundle root. The Python environment needs PySide6-Essentials.
+
+The main window includes native battery readings, IMEI checksum validation, ROM guide links, ADB sideload, reboot modes, filtered logs, wireless pairing, ADB shell, pointer and pixel checks, and a connection report. The optional Classic Tools companion retains fuller workflows such as external IMEI lookup and Samsung firmware flashing. On Linux, the companion can be built locally and placed beside Toolkit as `AuroraToolkitClassic`. Setup also copies any bundled `platform-tools`, `scrcpy`, and `odin4` directories.

@@ -1,23 +1,107 @@
 use crate::device::command;
 use eframe::egui::{self, Color32, Context, ThemePreference, Visuals};
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub enum Theme {
     System,
+    #[default]
     Aurora,
+    Blue,
+    Navy,
+    Nord,
+    Purple,
     Light,
     Dark,
 }
 
 impl Theme {
+    pub const ALL: [Self; 8] = [
+        Self::Aurora,
+        Self::Blue,
+        Self::Navy,
+        Self::Nord,
+        Self::Purple,
+        Self::System,
+        Self::Light,
+        Self::Dark,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Aurora => "aurora",
+            Self::Blue => "blue",
+            Self::Navy => "navy",
+            Self::Nord => "nord",
+            Self::Purple => "purple",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|theme| theme.key() == key)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::System => "Native / system",
             Self::Aurora => "Aurora",
+            Self::Blue => "Blue",
+            Self::Navy => "Navy",
+            Self::Nord => "Nord",
+            Self::Purple => "Purple",
             Self::Light => "Light",
             Self::Dark => "Dark",
         }
     }
+
+    pub fn legacy_palette(self) -> Option<LegacyPalette> {
+        let value = match self {
+            Self::Aurora => [
+                0x9BE9D4, 0x111420, 0x151A29, 0x1F2639, 0x283349, 0x30394E, 0x24403F, 0x394562,
+            ],
+            Self::Blue => [
+                0x8CE6E0, 0x0F1218, 0x141820, 0x222736, 0x30394C, 0x323B4C, 0x243E40, 0x394562,
+            ],
+            Self::Navy => [
+                0xB6C0FF, 0x0F1218, 0x141820, 0x222736, 0x30394C, 0x34395C, 0x292D54, 0x394562,
+            ],
+            Self::Nord => [
+                0xA8D5DF, 0x0F1218, 0x141820, 0x222736, 0x30394C, 0x3A465A, 0x313A4A, 0x394562,
+            ],
+            Self::Purple => [
+                0xFF80AB, 0x0D0814, 0x141820, 0x222736, 0x30394C, 0x492846, 0x361D3E, 0x4F3A5E,
+            ],
+            _ => return None,
+        };
+        let [accent, background, input, panel, raised, hover, selection, border] = value.map(rgb);
+        Some(LegacyPalette {
+            accent,
+            background,
+            input,
+            panel,
+            raised,
+            hover,
+            selection,
+            border,
+        })
+    }
+}
+
+pub struct LegacyPalette {
+    pub accent: Color32,
+    pub background: Color32,
+    pub input: Color32,
+    pub panel: Color32,
+    pub raised: Color32,
+    pub hover: Color32,
+    pub selection: Color32,
+    pub border: Color32,
+}
+
+fn rgb(value: u32) -> Color32 {
+    Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
 }
 
 #[derive(Clone)]
@@ -141,9 +225,10 @@ fn read(app: &str, args: &[&str]) -> Option<String> {
 
 pub fn apply(ctx: &Context, choice: Theme, desktop: &DesktopTheme) {
     let preference = match (choice, desktop.dark) {
-        (Theme::System, Some(true)) | (Theme::Aurora | Theme::Dark, _) => ThemePreference::Dark,
+        (Theme::System, Some(true)) => ThemePreference::Dark,
         (Theme::System, Some(false)) | (Theme::Light, _) => ThemePreference::Light,
         (Theme::System, _) => ThemePreference::System,
+        _ => ThemePreference::Dark,
     };
     ctx.set_theme(preference);
     for (theme, mut visuals) in [
@@ -160,14 +245,19 @@ pub fn apply(ctx: &Context, choice: Theme, desktop: &DesktopTheme) {
             } else {
                 desktop.accent.gamma_multiply(0.7)
             };
-        } else if choice == Theme::Aurora {
-            visuals.panel_fill = Color32::from_rgb(17, 26, 38);
-            visuals.window_fill = Color32::from_rgb(24, 38, 52);
-            visuals.extreme_bg_color = Color32::from_rgb(11, 20, 31);
-            visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(30, 49, 65);
-            visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(36, 66, 77);
-            visuals.selection.bg_fill = Color32::from_rgb(26, 91, 83);
-            visuals.hyperlink_color = Color32::from_rgb(132, 227, 190);
+        } else if let Some(palette) = choice.legacy_palette() {
+            visuals.panel_fill = palette.background;
+            visuals.window_fill = palette.panel;
+            visuals.extreme_bg_color = palette.input;
+            visuals.widgets.inactive.weak_bg_fill = palette.raised;
+            visuals.widgets.hovered.weak_bg_fill = palette.hover;
+            visuals.widgets.noninteractive.bg_stroke.color = palette.border;
+            visuals.widgets.inactive.bg_stroke.color = palette.border;
+            visuals.selection.bg_fill = palette.selection;
+            visuals.hyperlink_color = palette.accent;
+            visuals.widgets.noninteractive.fg_stroke.color = rgb(0xECEFF4);
+            visuals.widgets.inactive.fg_stroke.color = rgb(0xECEFF4);
+            visuals.error_fg_color = rgb(0xFF979D);
         }
         ctx.set_visuals_of(theme, visuals);
     }

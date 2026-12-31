@@ -409,6 +409,7 @@ name = "aurora-toolkit-desktop"
 version = "1.0.0-beta.1"
 dependencies = [
  "eframe",
+ "image",
 ]
 
 [[package]]
@@ -1485,6 +1486,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
